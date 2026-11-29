@@ -59,6 +59,7 @@ to main (and keep feat/client-enhancements-v2 in sync).
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
 ## Latest changes (Nov 29)
+- **Top menu bar bigger & broader** (client asked for the "Our Services" wording at the top to be broader): `website/src/components/navbar.tsx` desktop menu now 16.5px text, larger pills (`px-5 py-2.5`, `xl:px-6`), items spread across the full header width (`justify-between`). Wide service cards kept (client confirmed).
 - **Billing app is phone-friendly** (Dr. Sunil uses it on his phone; desktop/laptop layout from `lg` up is unchanged). Waiting for the client's feedback on convenience.
   - `src/layout.tsx`: phone bottom tab bar (Home · Patients · Bills · Appointments · More = drawer), round "+" quick-create button with a bottom sheet (new invoice / detailed bill / patient / appointment; `/appointments?new=1` opens the form), compact demo banner, account initial instead of "Menu".
   - `src/ui.tsx`: `MobileList`/`MobileRow` (phone card rows; tables only from `sm` up), `FilterBar` (search always shown, other filters fold behind "Filters (n)"), `FitToWidth` (scales A4 invoice/receipt/bill preview to the screen; print unaffected via `.fit-scaled`/`.fit-box` in `styles.css`). Small buttons 40px on phones; inputs 46px and 16px text (no iOS zoom). `--tabbar-h` CSS var positions bottom bars.

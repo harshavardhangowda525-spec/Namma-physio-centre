@@ -137,9 +137,9 @@ export function Navbar() {
           {/* Lower Navigation Row (Desktop) */}
           <nav
             aria-label="Primary"
-            className="hidden border-t border-line/70 py-1.5 lg:block"
+            className="hidden border-t border-line/70 py-2 lg:block"
           >
-            <ul className="flex items-center gap-1.5">
+            <ul className="flex items-center justify-between gap-2">
               {navLinks.map((l) => {
                 const active = isActive(l.href);
                 return (
@@ -147,7 +147,7 @@ export function Navbar() {
                     <Link
                       href={l.href}
                       aria-current={active ? "page" : undefined}
-                      className={`relative inline-flex items-center rounded-full px-4 py-1.5 text-[14px] font-medium transition-colors ${
+                      className={`relative inline-flex items-center rounded-full px-5 py-2.5 text-[16.5px] font-medium tracking-[0.005em] xl:px-6 transition-colors ${
                         active ? "font-semibold text-teal-800" : "text-navy-800 hover:text-teal-700"
                       }`}
                     >
