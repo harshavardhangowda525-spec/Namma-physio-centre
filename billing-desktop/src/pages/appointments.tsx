@@ -1,6 +1,6 @@
-import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { useState, type FormEvent } from "react";
-import { Link } from "react-router";
+import { CalendarDays, ChevronLeft, ChevronRight, Home, Phone, Plus, Stethoscope } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useSearchParams } from "react-router";
 import { APPOINTMENT_STATUSES, type AppointmentStatus } from "../../shared/types";
 import { ApiError, get, post, put } from "../api";
 import { useAuth } from "../auth";
@@ -76,6 +76,13 @@ export function AppointmentsPage() {
   const end = addDays(start, 6);
   const { data, reload } = useLoad(() => get<Appt[]>(`/appointments?from=${start}&to=${end}&status=${status}`), [start, status]);
   const [editing, setEditing] = useState<Appt | "new" | null>(null);
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    if (params.get("new") === "1" && can("appointments.write")) {
+      setEditing("new");
+      setParams({}, { replace: true });
+    }
+  }, [params, setParams, can]);
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
 
   async function quickStatus(a: Appt, s: AppointmentStatus) {
@@ -87,12 +94,12 @@ export function AppointmentsPage() {
   return (
     <div>
       <PageTitle title="Appointments" subtitle="Local appointment register. Website booking requests are managed separately on the website's admin page." actions={can("appointments.write") && <Button onClick={() => setEditing("new")}><Plus className="h-4 w-4" /> New appointment</Button>} />
-      <div className="card mb-4 flex flex-wrap items-center gap-3 p-3">
+      <div className="card mb-4 flex flex-wrap items-center gap-2 p-3 sm:gap-3">
         <Button variant="secondary" size="sm" onClick={() => setStart(addDays(start, -7))} aria-label="Previous week"><ChevronLeft className="h-4 w-4" /></Button>
         <Button variant="secondary" size="sm" onClick={() => setStart(todayLocal())}>Today</Button>
         <Button variant="secondary" size="sm" onClick={() => setStart(addDays(start, 7))} aria-label="Next week"><ChevronRight className="h-4 w-4" /></Button>
-        <span className="font-semibold text-navy-900">{fmtDate(start)} – {fmtDate(end)}</span>
-        <select className="input ml-auto !w-44" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
+        <span className="text-sm font-semibold text-navy-900 sm:text-base">{fmtDate(start)} – {fmtDate(end)}</span>
+        <select className="input w-full sm:ml-auto sm:!w-44" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
           <option value="">All statuses</option>{APPOINTMENT_STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", "-")}</option>)}
         </select>
       </div>
@@ -103,8 +110,37 @@ export function AppointmentsPage() {
           if (!list.length) return null;
           return (
             <div key={d} className="card overflow-hidden">
-              <h2 className="border-b border-line px-5 py-3 text-sm font-semibold">{new Date(d + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}</h2>
-              <div className="overflow-x-auto">
+              <h2 className="border-b border-line bg-cream/50 px-4 py-3 text-sm font-semibold sm:bg-transparent sm:px-5">{new Date(d + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}</h2>
+              <ul className="divide-y divide-line/70 sm:hidden">
+                {list.map((a) => (
+                  <li key={a.id} className="flex gap-3 px-4 py-3.5">
+                    <span className="grid h-12 w-14 shrink-0 place-items-center rounded-xl bg-navy-900 text-sm font-semibold text-white">{a.time}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <Link to={`/patients/${a.patient_id}`} className="truncate font-semibold text-navy-900">{a.patient_name}</Link>
+                        <StatusBadge status={a.status} />
+                      </div>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted">
+                        <span className="inline-flex items-center gap-1 capitalize">{a.visit_type === "home" ? <Home className="h-3.5 w-3.5" /> : <Stethoscope className="h-3.5 w-3.5" />}{a.visit_type}</span>
+                        {a.physiotherapist && <span>{a.physiotherapist}</span>}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {a.patient_phone && (
+                          <a href={`tel:${a.patient_phone.replace(/\s+/g, "")}`} className="inline-flex h-9 items-center gap-1.5 rounded-full bg-teal-50 px-3 text-xs font-semibold text-teal-800 ring-1 ring-teal-200">
+                            <Phone className="h-3.5 w-3.5" /> Call
+                          </a>
+                        )}
+                        {can("appointments.write") && <>
+                          {a.status === "confirmed" && <button type="button" onClick={() => quickStatus(a, "completed")} className="h-9 rounded-full bg-navy-900 px-3.5 text-xs font-semibold text-white">Mark complete</button>}
+                          {a.status === "requested" && <button type="button" onClick={() => quickStatus(a, "confirmed")} className="h-9 rounded-full bg-navy-900 px-3.5 text-xs font-semibold text-white">Confirm</button>}
+                          <button type="button" onClick={() => setEditing(a)} className="h-9 rounded-full border border-line bg-white px-3.5 text-xs font-semibold text-navy-900">Edit</button>
+                        </>}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="hidden overflow-x-auto sm:block">
                 <table className="table"><tbody>
                   {list.map((a) => (
                     <tr key={a.id}>

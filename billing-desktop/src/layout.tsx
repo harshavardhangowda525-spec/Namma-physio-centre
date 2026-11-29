@@ -1,6 +1,6 @@
-import { BarChart3, CalendarDays, FileSpreadsheet, FileText, Inbox, LayoutDashboard, LogOut, Menu, RotateCcw, Settings, Sparkles, Users, WifiOff, X } from "lucide-react";
+import { BarChart3, CalendarDays, CalendarPlus, FilePlus2, FileSpreadsheet, FileText, Inbox, LayoutDashboard, LogOut, MoreHorizontal, Plus, RotateCcw, Settings, Sparkles, UserPlus, Users, WifiOff, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { Role, SessionUser } from "../shared/types";
 import { IS_DEMO, post } from "./api";
 import { useAuth } from "./auth";
@@ -11,6 +11,12 @@ export function Layout() {
   const navTo = useNavigate();
   const toast = useToast();
   const [open, setOpen] = useState(false);
+  const [quick, setQuick] = useState(false);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    setOpen(false);
+    setQuick(false);
+  }, [pathname]);
   const canReadInquiries = can("inquiries.read");
 
   useEffect(() => {
@@ -32,6 +38,24 @@ export function Layout() {
     { to: "/reports", label: "Reports", icon: BarChart3, show: can("reports.read") },
     { to: "/settings", label: "Settings", icon: Settings, show: true },
   ];
+
+  // Phone bottom tab bar (the desktop sidebar is unchanged)
+  const tabs = [
+    { to: "/", label: "Home", icon: LayoutDashboard, show: true, match: (p: string) => p === "/" },
+    { to: "/patients", label: "Patients", icon: Users, show: can("patients.read"), match: (p: string) => p.startsWith("/patients") },
+    { to: "/invoices", label: "Bills", icon: FileText, show: can("invoices.read") || can("detailed_bills.read"), match: (p: string) => /^\/(invoices|detailed-bills|receipts)/.test(p) },
+    { to: "/appointments", label: "Appointments", icon: CalendarDays, show: can("appointments.read"), match: (p: string) => p.startsWith("/appointments") },
+  ].filter((t) => t.show);
+  const moreActive = !tabs.some((t) => t.match(pathname));
+
+  // Quick-create "+" button: shown on list screens, hidden on editors/document views that have their own bottom bar
+  const quickActions = [
+    { label: "New invoice", to: "/invoices/new", icon: FilePlus2, show: can("invoices.write") },
+    { label: "New detailed physiotherapy bill", to: "/detailed-bills/new", icon: FileSpreadsheet, show: can("detailed_bills.write") },
+    { label: "New patient", to: "/patients?new=1", icon: UserPlus, show: can("patients.write") },
+    { label: "New appointment", to: "/appointments?new=1", icon: CalendarPlus, show: can("appointments.write") },
+  ].filter((a) => a.show);
+  const showFab = quickActions.length > 0 && /^\/(|patients|invoices|detailed-bills|appointments|inquiries|reports)$/.test(pathname);
 
   async function switchRole(role: Role) {
     const r = await post<{ user: SessionUser }>("/demo/switch-role", { role });
@@ -62,7 +86,7 @@ export function Layout() {
             to={n.to}
             end={n.to === "/"}
             onClick={() => setOpen(false)}
-            className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${isActive ? "bg-navy-900 text-white shadow-sm" : "text-navy-800 hover:bg-teal-50 hover:text-teal-700"}`}
+            className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-3 text-[15px] lg:py-2.5 lg:text-sm font-medium transition ${isActive ? "bg-navy-900 text-white shadow-sm" : "text-navy-800 hover:bg-teal-50 hover:text-teal-700"}`}
           >
             <n.icon className="h-[18px] w-[18px] shrink-0" /> {n.label}
           </NavLink>
@@ -93,12 +117,12 @@ export function Layout() {
     <div className="flex min-h-screen flex-col">
       {IS_DEMO && (
         <div className="no-print border-b border-navy-800 bg-navy-950 px-4 py-2 text-xs text-white">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
             <p className="flex items-center gap-2">
               <span className="rounded-full bg-teal-500/20 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-teal-200 ring-1 ring-teal-400/30 uppercase">
                 Interactive Demo
               </span>
-              <span className="text-white/80">Sample fictional records only — clinic installation runs privately offline on your PC.</span>
+              <span className="hidden text-white/80 sm:inline">Sample fictional records only — clinic installation runs privately offline on your PC.</span>
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-1.5 text-white/75">
@@ -119,7 +143,7 @@ export function Layout() {
                 onClick={resetDemo}
                 className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-semibold text-teal-200 transition hover:bg-white/10"
               >
-                <RotateCcw className="h-3 w-3" /> Reset sample data
+                <RotateCcw className="h-3 w-3" /> Reset<span className="hidden sm:inline"> sample data</span>
               </button>
             </div>
           </div>
@@ -127,15 +151,15 @@ export function Layout() {
       )}
 
       {/* Mobile top bar */}
-      <header className="no-print sticky top-0 z-30 flex items-center justify-between border-b border-line bg-ivory/95 px-4 py-3 backdrop-blur lg:hidden">
+      <header className="no-print sticky top-0 z-30 flex items-center justify-between border-b border-line bg-ivory/95 px-4 py-2.5 backdrop-blur lg:hidden">
         <Logo />
         <button
           type="button"
           onClick={() => setOpen(true)}
-          aria-label="Open navigation menu"
-          className="inline-flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm font-semibold text-navy-900 shadow-xs"
+          aria-label="Open account and all sections"
+          className="grid h-10 w-10 place-items-center rounded-full bg-navy-900 text-sm font-semibold text-white shadow-xs"
         >
-          <Menu className="h-4 w-4" /> Menu
+          {(user?.displayName ?? "?").replace(/^Dr\.?\s*/, "").charAt(0)}
         </button>
       </header>
 
@@ -143,7 +167,7 @@ export function Layout() {
       {open && (
         <div className="no-print fixed inset-0 z-40 flex lg:hidden">
           <div className="fixed inset-0 bg-navy-950/40 backdrop-blur-xs" onClick={() => setOpen(false)} />
-          <aside className="relative z-10 flex h-full w-64 max-w-[82vw] flex-col border-r border-line bg-ivory px-4 py-5 shadow-2xl">
+          <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col overflow-y-auto border-r border-line bg-ivory px-4 py-5 shadow-2xl">
             {sidebarBody}
           </aside>
         </div>
@@ -153,10 +177,63 @@ export function Layout() {
         <aside className="no-print sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-line bg-ivory px-4 py-6 lg:flex">
           {sidebarBody}
         </aside>
-        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main className="min-w-0 flex-1 px-3 pt-5 pb-[calc(var(--tabbar-h)+6rem)] sm:px-6 lg:px-8 lg:py-8">
           <Outlet />
         </main>
       </div>
+
+      {/* Phone quick-create button + sheet */}
+      {showFab && (
+        <button
+          type="button"
+          onClick={() => setQuick(true)}
+          aria-label="Create new"
+          className="no-print fixed right-4 z-30 grid h-14 w-14 place-items-center rounded-full bg-teal-600 text-white shadow-[0_10px_30px_-8px_rgb(14_122_115/.7)] transition active:scale-95 lg:hidden"
+          style={{ bottom: "calc(var(--tabbar-h) + 16px)" }}
+        >
+          <Plus className="h-7 w-7" />
+        </button>
+      )}
+      {quick && (
+        <div className="no-print fixed inset-0 z-50 flex items-end lg:hidden" role="dialog" aria-modal="true" aria-label="Create new">
+          <div className="fixed inset-0 bg-navy-950/40 backdrop-blur-xs" onClick={() => setQuick(false)} />
+          <div className="relative z-10 w-full rounded-t-3xl bg-ivory px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+16px)] shadow-2xl">
+            <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-line" />
+            <p className="px-2 pb-2 text-xs font-semibold tracking-wide text-muted uppercase">Create new</p>
+            <div className="grid gap-1">
+              {quickActions.map((a) => (
+                <button key={a.to} type="button" onClick={() => navTo(a.to)} className="flex min-h-14 items-center gap-3 rounded-2xl px-3 text-left text-[15px] font-semibold text-navy-900 active:bg-teal-50">
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-teal-50 text-teal-700"><a.icon className="h-5 w-5" /></span>
+                  {a.label}
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={() => setQuick(false)} className="mt-2 h-12 w-full rounded-2xl border border-line bg-white text-sm font-semibold text-navy-900">Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {/* Phone bottom tab bar */}
+      <nav
+        aria-label="Main (mobile)"
+        className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+      >
+        <div className="mx-auto flex h-16 max-w-xl">
+          {tabs.map((t) => {
+            const active = t.match(pathname);
+            return (
+              <NavLink key={t.to} to={t.to} end={t.to === "/"} className={`flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${active ? "text-teal-700" : "text-muted"}`}>
+                <span className={`grid h-7 w-12 place-items-center rounded-full transition ${active ? "bg-teal-50" : ""}`}><t.icon className="h-5 w-5" /></span>
+                {t.label}
+              </NavLink>
+            );
+          })}
+          <button type="button" onClick={() => setOpen(true)} className={`flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${moreActive ? "text-teal-700" : "text-muted"}`}>
+            <span className={`grid h-7 w-12 place-items-center rounded-full ${moreActive ? "bg-teal-50" : ""}`}><MoreHorizontal className="h-5 w-5" /></span>
+            More
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }

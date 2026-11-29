@@ -8,7 +8,7 @@ import { del, get, post, saveAsPdf } from "../api";
 import { useAuth } from "../auth";
 import { downloadInvoicePdf, downloadReceiptPdf } from "../pdf";
 import { DocumentSignatureModal, RenderedSignatureBlock } from "../signature-pad";
-import { Button, ErrorNote, Field, Modal, MoneyInput, StatusBadge, fmtDate, money, todayLocal, useLoad, useToast } from "../ui";
+import { Button, ErrorNote, Field, FitToWidth, MobileList, MobileRow, Modal, MoneyInput, StatusBadge, fmtDate, money, todayLocal, useLoad, useToast } from "../ui";
 import { BRAND_LOGO } from "../brand";
 
 type Inv = {
@@ -41,15 +41,31 @@ function ClinicHeader({ s, compact }: { s: Settings; compact?: boolean }) {
 }
 
 function Paper({ children, format }: { children: ReactNode; format: "a4" | "receipt" }) {
-  return (
-    <div className="overflow-x-auto pb-6">
-      <div
-        className={`print-area card mx-auto bg-white text-ink ${format === "a4" ? "min-h-[297mm] w-[210mm] p-[16mm]" : "w-[80mm] p-[5mm] font-mono text-[11px]"}`}
-        style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
-      >
-        {children}
-      </div>
+  const sheet = (
+    <div
+      className={`print-area card mx-auto bg-white text-ink ${format === "a4" ? "min-h-[297mm] w-[210mm] p-[16mm]" : "w-[80mm] p-[5mm] font-mono text-[11px]"}`}
+      style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
+    >
+      {children}
     </div>
+  );
+  if (format === "receipt") return <div className="overflow-x-auto pb-6">{sheet}</div>;
+  // A4 sheet is 210mm (~794px) wide: shrink it to fit phone screens instead of sideways scrolling
+  return <div className="pb-6"><FitToWidth width={794}>{sheet}</FitToWidth></div>;
+}
+
+/** Phone-only sticky action bar that sits just above the bottom tab bar. */
+function MobileActionBar({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <div className="h-4 lg:hidden" aria-hidden />
+      <div
+        className="no-print fixed inset-x-0 z-30 border-t border-line bg-ivory/95 px-3 py-2.5 backdrop-blur lg:hidden"
+        style={{ bottom: "var(--tabbar-h)" }}
+      >
+        <div className="mx-auto flex max-w-xl gap-2 [&>*]:!h-14 [&>*]:min-w-0 [&>*]:flex-1 [&>*]:flex-col [&>*]:!gap-1 [&>*]:!px-1 [&>*]:!text-xs">{children}</div>
+      </div>
+    </>
   );
 }
 
@@ -88,10 +104,10 @@ export function InvoiceViewPage() {
 
   return (
     <div>
-      <div className="no-print mb-6 flex flex-wrap items-center justify-between gap-3">
+      <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 sm:mb-6">
         <div>
           <Link to="/invoices" className="mb-2 inline-flex items-center gap-1 text-sm font-semibold text-teal-700"><ArrowLeft className="h-4 w-4" /> Invoices</Link>
-          <h1 className="flex flex-wrap items-center gap-3 font-display text-3xl">
+          <h1 className="flex flex-wrap items-center gap-2 font-display text-2xl sm:gap-3 sm:text-3xl">
             {inv.invoice_no} <StatusBadge status={inv.status} />
             {activeSig && (
               <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-3 py-1 font-sans text-xs font-semibold text-teal-800 ring-1 ring-teal-200">
@@ -107,14 +123,16 @@ export function InvoiceViewPage() {
               <button key={f} onClick={() => setFormat(f)} aria-pressed={fmt === f} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${fmt === f ? "bg-navy-900 text-white" : "text-navy-800"}`}>{f === "a4" ? "A4" : "Receipt (80mm)"}</button>
             ))}
           </div>
-          {!isVoid && !activeSig && can("signatures.manage") && (
-            <Button variant="secondary" onClick={() => setSigning(true)}>
-              <PenTool className="h-4 w-4" /> Sign Invoice
-            </Button>
-          )}
-          <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
-          <Button variant="secondary" onClick={handlePdf}><Download className="h-4 w-4" /> Download PDF</Button>
-          {!isVoid && balance > 0 && can("payments.write") && <Button onClick={() => setPaying(true)}><IndianRupee className="h-4 w-4" /> Record payment</Button>}
+          <span className="hidden gap-2 lg:contents">
+            {!isVoid && !activeSig && can("signatures.manage") && (
+              <Button variant="secondary" onClick={() => setSigning(true)}>
+                <PenTool className="h-4 w-4" /> Sign Invoice
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
+            <Button variant="secondary" onClick={handlePdf}><Download className="h-4 w-4" /> Download PDF</Button>
+            {!isVoid && balance > 0 && can("payments.write") && <Button onClick={() => setPaying(true)}><IndianRupee className="h-4 w-4" /> Record payment</Button>}
+          </span>
           {!isVoid && inv.paid === 0 && !activeSig && can("invoices.write") && <Button variant="secondary" onClick={() => nav(`/invoices/${inv.id}/edit`)}><Pencil className="h-4 w-4" /> Edit</Button>}
           {!isVoid && can("invoices.void") && <Button variant="ghost" className="!text-rose-700" onClick={() => setVoiding(true)}><Ban className="h-4 w-4" /> Void</Button>}
         </div>
@@ -227,10 +245,22 @@ export function InvoiceViewPage() {
         )}
       </div>
 
+      <MobileActionBar>
+        {!isVoid && balance > 0 && can("payments.write") && <Button className="!px-2" onClick={() => setPaying(true)}><IndianRupee className="h-4 w-4" /> Payment</Button>}
+        <Button variant={!isVoid && balance > 0 && can("payments.write") ? "secondary" : "primary"} className="!px-2" onClick={handlePdf}><Download className="h-4 w-4" /> PDF</Button>
+        <Button variant="secondary" className="!px-2" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
+        {!isVoid && !activeSig && can("signatures.manage") && <Button variant="secondary" className="!px-2" onClick={() => setSigning(true)}><PenTool className="h-4 w-4" /> Sign</Button>}
+      </MobileActionBar>
+
       {payments.length > 0 && (
         <div className="no-print card mx-auto mt-2 max-w-[210mm]">
           <h2 className="px-5 pt-5 font-semibold">Payments</h2>
-          <table className="table mt-2"><tbody>
+          <MobileList className="mt-2">
+            {payments.map((p) => (
+              <MobileRow key={p.id} onClick={() => nav(`/receipts/${p.id}`)} title={p.receipt_no} meta={<>{fmtDate(p.paid_on)} · {p.method}{p.reference ? ` · ${p.reference}` : ""}</>} right={money(p.amount)} />
+            ))}
+          </MobileList>
+          <div className="hidden sm:block"><table className="table mt-2"><tbody>
             {payments.map((p) => (
               <tr key={p.id}>
                 <td className="font-medium">{p.receipt_no}</td><td>{fmtDate(p.paid_on)}</td><td>{p.method}{p.reference && <span className="text-muted"> · {p.reference}</span>}</td>
@@ -241,7 +271,7 @@ export function InvoiceViewPage() {
                 </td>
               </tr>
             ))}
-          </tbody></table>
+          </tbody></table></div>
         </div>
       )}
 
@@ -257,7 +287,7 @@ export function InvoiceViewPage() {
         docType="invoice"
         docId={inv.id}
         docLabel={`Invoice ${inv.invoice_no}`}
-        defaultSignerName={s.clinic.signerName || "Sunil Kumar"}
+        defaultSignerName={s.clinic.signerName || "Dr. Sunil Kumar PT"}
         defaultQualification={s.clinic.signerQualification || ""}
         onSigned={(sig) => setSigOverride(sig)}
       />
@@ -334,12 +364,17 @@ export function ReceiptViewPage() {
   if (!p || !s) return <p className="text-muted">Loading…</p>;
   const activeSig = sigOverride ?? sigRes?.signature ?? null;
   const pdfName = `Receipt ${p.receipt_no.replace(/\//g, "-")} ${p.patient_name}.pdf`;
+  const receiptPdf = () => {
+    if (window.desktop) return void saveAsPdf(pdfName);
+    downloadReceiptPdf({ ...p, signature: activeSig }, s, pdfName);
+    toast("Receipt PDF downloaded");
+  };
   return (
     <div>
-      <div className="no-print mb-6 flex flex-wrap items-center justify-between gap-3">
+      <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 sm:mb-6">
         <div>
           <Link to={`/invoices/${p.invoice_id}`} className="mb-2 inline-flex items-center gap-1 text-sm font-semibold text-teal-700"><ArrowLeft className="h-4 w-4" /> Invoice {p.invoice_no}</Link>
-          <h1 className="flex flex-wrap items-center gap-3 font-display text-3xl">
+          <h1 className="flex flex-wrap items-center gap-2 font-display text-2xl sm:gap-3 sm:text-3xl">
             Receipt {p.receipt_no}
             {activeSig && (
               <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-3 py-1 font-sans text-xs font-semibold text-teal-800 ring-1 ring-teal-200">
@@ -349,20 +384,23 @@ export function ReceiptViewPage() {
           </h1>
         </div>
         <div className="flex flex-wrap gap-2">
-          {!activeSig && can("signatures.manage") && (
-            <Button variant="secondary" onClick={() => setSigning(true)}>
-              <PenTool className="h-4 w-4" /> Sign Receipt
-            </Button>
-          )}
-          <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
-          <Button onClick={() => {
-            if (window.desktop) return void saveAsPdf(pdfName);
-            downloadReceiptPdf({ ...p, signature: activeSig }, s, pdfName);
-            toast("Receipt PDF downloaded");
-          }}><Download className="h-4 w-4" /> Download PDF</Button>
+          <span className="hidden gap-2 lg:contents">
+            {!activeSig && can("signatures.manage") && (
+              <Button variant="secondary" onClick={() => setSigning(true)}>
+                <PenTool className="h-4 w-4" /> Sign Receipt
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
+            <Button onClick={receiptPdf}><Download className="h-4 w-4" /> Download PDF</Button>
+          </span>
         </div>
       </div>
-      <div className="overflow-x-auto pb-6">
+      <MobileActionBar>
+        <Button className="!px-2" onClick={receiptPdf}><Download className="h-4 w-4" /> PDF</Button>
+        <Button variant="secondary" className="!px-2" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
+        {!activeSig && can("signatures.manage") && <Button variant="secondary" className="!px-2" onClick={() => setSigning(true)}><PenTool className="h-4 w-4" /> Sign</Button>}
+      </MobileActionBar>
+      <div className="pb-6"><FitToWidth width={794}>
         <div className="print-area card mx-auto w-[210mm] bg-white p-[16mm]">
           <div className="flex items-start justify-between border-b-2 border-navy-900 pb-6">
             <ClinicHeader s={s} />
@@ -394,7 +432,7 @@ export function ReceiptViewPage() {
           />
           <p className="mt-10 border-t border-line pt-4 text-center text-xs text-muted">{s.invoice.footerNote}</p>
         </div>
-      </div>
+      </FitToWidth></div>
 
       <DocumentSignatureModal
         open={signing}
@@ -402,7 +440,7 @@ export function ReceiptViewPage() {
         docType="receipt"
         docId={p.id}
         docLabel={`Receipt ${p.receipt_no}`}
-        defaultSignerName={s.clinic.signerName || "Sunil Kumar"}
+        defaultSignerName={s.clinic.signerName || "Dr. Sunil Kumar PT"}
         defaultQualification={s.clinic.signerQualification || ""}
         onSigned={(sig) => setSigOverride(sig)}
       />

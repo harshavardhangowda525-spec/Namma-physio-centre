@@ -59,6 +59,10 @@ import {
   todayLocal,
   useLoad,
   useToast,
+  FilterBar,
+  FitToWidth,
+  MobileList,
+  MobileRow,
 } from "../ui";
 import { PatientForm } from "./patients";
 
@@ -153,17 +157,21 @@ export function DetailedBillsPage() {
       />
 
       <div className="card overflow-hidden">
-        <div className="flex flex-wrap gap-3 border-b border-line p-4">
-          <label className="relative min-w-56 flex-1">
+        <FilterBar
+          active={[status, from, to].filter(Boolean).length}
+          search={
+          <label className="relative block">
             <span className="sr-only">Search detailed bills</span>
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
             <input
               className="input pl-9"
-              placeholder="Search bill no., patient name, ID or mobile"
+              placeholder="Search bills"
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
           </label>
+          }
+        >
           <select
             className="input sm:!w-48"
             value={status}
@@ -195,7 +203,7 @@ export function DetailedBillsPage() {
             aria-label="Treatment period to"
             title="Treatment period to"
           />
-        </div>
+        </FilterBar>
 
         {data && data.items.length === 0 ? (
           <Empty
@@ -205,7 +213,30 @@ export function DetailedBillsPage() {
             Create date-wise insurance reimbursement statements in under 5 minutes without opening Excel or Word — and without duplicating existing invoice revenue.
           </Empty>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <MobileList className={loading ? "opacity-60" : ""}>
+            {data?.items.map((b) => (
+              <MobileRow
+                key={b.id}
+                onClick={() => nav(`/detailed-bills/${b.id}`)}
+                title={b.patientName}
+                meta={
+                  <>
+                    {b.billNo}{b.version > 1 ? ` · v${b.version}` : ""}
+                    <span className="block">
+                      {fmtDate(b.treatmentStartDate)} – {fmtDate(b.treatmentEndDate)} · {b.totalSessions} session{b.totalSessions === 1 ? "" : "s"}
+                    </span>
+                    {b.signedAt && (
+                      <span className="inline-flex items-center gap-1 font-semibold text-teal-700"><CheckCircle2 className="h-3 w-3" /> Signed</span>
+                    )}
+                  </>
+                }
+                right={money(b.totalAmount)}
+                badge={<DetailedBillStatusPill status={b.status} />}
+              />
+            ))}
+          </MobileList>
+          <div className="hidden overflow-x-auto sm:block">
             <table className="table">
               <thead>
                 <tr>
@@ -284,6 +315,7 @@ export function DetailedBillsPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
       {data && <p className="mt-3 text-xs text-muted">Note: Detailed physiotherapy statements support patient insurance reimbursement claims and do not create duplicate financial revenue entries in your invoice ledger.</p>}
@@ -929,7 +961,7 @@ export function DetailedBillBuilderPage() {
             <ArrowLeft className="h-4 w-4" /> Detailed Physiotherapy Bills
           </Link>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="font-display text-3xl">{billNo || "New Detailed Physiotherapy Bill"}</h1>
+            <h1 className="font-display text-2xl sm:text-3xl">{billNo || "New Detailed Physiotherapy Bill"}</h1>
             <DetailedBillStatusPill status={status} />
             {version > 1 && (
               <span className="rounded-full bg-cream px-2.5 py-0.5 text-xs font-semibold text-navy-800">
@@ -943,14 +975,14 @@ export function DetailedBillBuilderPage() {
         </div>
 
         {/* Primary Action Bar */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-xl border border-line bg-white p-1" role="tablist">
+        <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
+          <div className="flex w-full rounded-xl border border-line bg-white p-1 sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none" role="tablist">
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === "edit"}
               onClick={() => setActiveTab("edit")}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              className={`rounded-lg px-3 py-2.5 text-xs font-semibold sm:py-1.5 ${
                 activeTab === "edit" ? "bg-navy-900 text-white" : "text-navy-800"
               }`}
             >
@@ -961,7 +993,7 @@ export function DetailedBillBuilderPage() {
               role="tab"
               aria-selected={activeTab === "preview"}
               onClick={() => setActiveTab("preview")}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+              className={`rounded-lg px-3 py-2.5 text-xs font-semibold sm:py-1.5 ${
                 activeTab === "preview" ? "bg-navy-900 text-white" : "text-navy-800"
               }`}
             >
@@ -970,9 +1002,11 @@ export function DetailedBillBuilderPage() {
           </div>
 
           {!locked && can("detailed_bills.write") && (
-            <Button variant="secondary" loading={busy} onClick={() => void saveBill("draft", false)}>
-              <Save className="h-4 w-4" /> Save Draft
-            </Button>
+            <span className="hidden lg:contents">
+              <Button variant="secondary" loading={busy} onClick={() => void saveBill("draft", false)}>
+                <Save className="h-4 w-4" /> Save Draft
+              </Button>
+            </span>
           )}
 
           {!signature && status !== "cancelled" && status !== "superseded" && can("signatures.manage") && (
@@ -997,6 +1031,7 @@ export function DetailedBillBuilderPage() {
             </Button>
           )}
 
+          <span className="hidden gap-2 lg:contents">
           <Button
             variant="secondary"
             onClick={() => {
@@ -1015,6 +1050,7 @@ export function DetailedBillBuilderPage() {
           <Button variant="secondary" onClick={() => void handleSharePdf()} disabled={sortedSessions.length === 0}>
             <Share2 className="h-4 w-4" /> Share
           </Button>
+          </span>
         </div>
       </div>
 
@@ -1050,9 +1086,9 @@ export function DetailedBillBuilderPage() {
       </div>
 
       {activeTab === "edit" ? (
-        <div className="no-print grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
+        <div className="no-print grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-[1.05fr_0.95fr]">
           {/* Left Column: Steps 1, 2 & 4 */}
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-4 sm:space-y-6">
             {/* Step 1 — Patient Selection */}
             <section className="card p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1204,7 +1240,39 @@ export function DetailedBillBuilderPage() {
                   Tap treatment dates on the calendar or click &ldquo;Import Completed Sessions&rdquo; on the right.
                 </Empty>
               ) : (
-                <div className="max-h-[460px] overflow-auto">
+                <>
+                <ul className="mt-2 divide-y divide-line/70 sm:hidden">
+                  {sortedSessions.map((s, idx) => {
+                    const upd = (patch: Partial<EditableSession>) => setSessions((prev) => prev.map((x) => (x.uid === s.uid ? { ...x, ...patch } : x)));
+                    return (
+                      <li key={s.uid} className="py-3">
+                        <div className="flex items-center gap-2">
+                          <span className="grid h-7 min-w-7 place-items-center rounded-full bg-cream px-1.5 text-xs font-semibold text-navy-800">{idx + 1}</span>
+                          <span className="font-semibold text-navy-900">{formatRefSessionDate(s.sessionDate)}</span>
+                          <span className="text-xs text-muted">{dayOfWeekName(s.sessionDate)}</span>
+                          {!locked && (
+                            <button
+                              type="button"
+                              aria-label={`Remove session ${idx + 1}`}
+                              onClick={() => setSessions((prev) => prev.filter((x) => x.uid !== s.uid))}
+                              className="ml-auto grid h-10 w-10 place-items-center rounded-full text-muted active:bg-rose-50 active:text-rose-700"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="mt-2 flex gap-2">
+                          <input className="input min-w-0 flex-1" aria-label={`Particulars for session ${idx + 1}`} value={s.particulars} disabled={locked} onChange={(e) => upd({ particulars: e.target.value })} />
+                          <div className="relative w-28 shrink-0">
+                            <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-sm text-muted">₹</span>
+                            <input className="input num pl-7 text-right" inputMode="decimal" aria-label={`Amount for session ${idx + 1}`} value={s.amountText} disabled={locked} onChange={(e) => upd({ amountText: e.target.value })} />
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="hidden max-h-[460px] overflow-auto sm:block">
                   <table className="table">
                     <thead className="sticky top-0 bg-ivory">
                       <tr>
@@ -1264,12 +1332,13 @@ export function DetailedBillBuilderPage() {
                     </tbody>
                   </table>
                 </div>
+                </>
               )}
             </section>
           </div>
 
           {/* Right Column: Step 3 — Import Completed Sessions + Multi-Date Tap Calendar */}
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-4 sm:space-y-6">
             <section className="card p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1371,7 +1440,7 @@ export function DetailedBillBuilderPage() {
         </div>
       ) : (
         /* ---------------- EXACT REFERENCE-MATCHED A4 PREVIEW & PRINT AREA ---------------- */
-        <div className="overflow-x-auto pb-8">
+        <div className="pb-8"><FitToWidth width={794}>
           <div
             className="print-area card mx-auto min-h-[297mm] w-[210mm] bg-white p-[18mm] text-black"
             style={{ fontFamily: "'Times New Roman', Times, Georgia, serif", printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
@@ -1491,8 +1560,30 @@ export function DetailedBillBuilderPage() {
               />
             )}
           </div>
-        </div>
+        </FitToWidth></div>
       )}
+
+      {/* Phone sticky bottom bar: running total + main actions */}
+      <div className="h-24 lg:hidden" aria-hidden />
+      <div className="no-print fixed inset-x-0 z-30 border-t border-line bg-ivory/95 px-3 py-2.5 backdrop-blur lg:hidden" style={{ bottom: "var(--tabbar-h)" }}>
+        <div className="mx-auto flex max-w-xl items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="num truncate font-display text-lg leading-tight text-navy-900">{money(totalPaise)}</p>
+            <p className="text-[11px] text-muted">{sortedSessions.length} session{sortedSessions.length === 1 ? "" : "s"}</p>
+          </div>
+          {!locked && can("detailed_bills.write") && (
+            <Button variant="secondary" className="!px-3" loading={busy} onClick={() => void saveBill("draft", false)} aria-label="Save draft">
+              <Save className="h-4 w-4" /> Save
+            </Button>
+          )}
+          <Button className="!px-3" onClick={() => void handleDownloadPdf()} disabled={sortedSessions.length === 0}>
+            <Download className="h-4 w-4" /> PDF
+          </Button>
+          <Button variant="secondary" className="!px-3" onClick={() => void handleSharePdf()} disabled={sortedSessions.length === 0} aria-label="Share PDF">
+            <Share2 className="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
 
       {/* Quick New Patient Modal */}
       <Modal open={creatingPatient} onClose={() => setCreatingPatient(false)} title="Quick New Patient" wide>
@@ -1514,7 +1605,7 @@ export function DetailedBillBuilderPage() {
           docType="detailed_bill"
           docId={billId}
           docLabel={`Detailed Bill ${billNo}`}
-          defaultSignerName={settings?.clinic.signerName || "Sunil Kumar"}
+          defaultSignerName={settings?.clinic.signerName || "Dr. Sunil Kumar PT"}
           defaultQualification={settings?.clinic.signerQualification || ""}
           onSigned={(sig) => {
             setSignature(sig);

@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Loader2, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, Loader2, SlidersHorizontal, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { formatINR, rupeesToPaise } from "../shared/billing";
 import { BRAND_LOGO, BRAND_LOGO_WHITE } from "./brand";
@@ -24,7 +24,7 @@ export function Button({ variant = "primary", size = "md", loading, className = 
     <button
       {...rest}
       disabled={rest.disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition active:scale-[.98] disabled:opacity-50 disabled:pointer-events-none ${size === "sm" ? "h-9 px-3 text-sm" : "h-11 px-5 text-sm"} ${variants[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition active:scale-[.98] disabled:opacity-50 disabled:pointer-events-none ${size === "sm" ? "h-10 px-3 text-sm sm:h-9" : "h-11 px-5 text-sm"} ${variants[variant]} ${className}`}
     >
       {loading && <Loader2 className="h-4 w-4 animate-spin" />}
       {children}
@@ -92,9 +92,9 @@ export function StatusBadge({ status }: { status: string }) {
 
 export function PageTitle({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div className="mb-4 flex flex-wrap items-end justify-between gap-3 sm:mb-6 sm:gap-4">
       <div>
-        <h1 className="font-display text-3xl font-medium">{title}</h1>
+        <h1 className="font-display text-[26px] leading-tight font-medium sm:text-3xl">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -200,5 +200,95 @@ export function Logo({ light }: { light?: boolean }) {
         <span className={`mt-0.5 block text-[10px] font-semibold tracking-[0.2em] uppercase ${light ? "text-teal-200" : "text-teal-600"}`}>Billing</span>
       </span>
     </span>
+  );
+}
+
+/** Phone-only list (tables are shown from the `sm` breakpoint up). */
+export function MobileList({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <ul className={`divide-y divide-line/70 sm:hidden ${className}`}>{children}</ul>;
+}
+
+/** One tappable row card for phone lists: title + meta on the left, amount/badge on the right. */
+export function MobileRow({ onClick, title, meta, right, badge, leading }: { onClick?: () => void; title: ReactNode; meta?: ReactNode; right?: ReactNode; badge?: ReactNode; leading?: ReactNode }) {
+  const body = (
+    <>
+      {leading}
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-semibold text-navy-900">{title}</p>
+        {meta && <div className="mt-0.5 text-xs leading-relaxed text-muted">{meta}</div>}
+      </div>
+      {(right || badge) && (
+        <div className="flex shrink-0 flex-col items-end gap-1 text-right">
+          {right && <span className="num text-sm font-semibold text-navy-900">{right}</span>}
+          {badge}
+        </div>
+      )}
+      {onClick && <ChevronRight className="h-4 w-4 shrink-0 text-muted/60" aria-hidden />}
+    </>
+  );
+  return (
+    <li>
+      {onClick ? (
+        <button type="button" onClick={onClick} className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left transition active:bg-teal-50">
+          {body}
+        </button>
+      ) : (
+        <div className="flex min-h-14 w-full items-center gap-3 px-4 py-3">{body}</div>
+      )}
+    </li>
+  );
+}
+
+/** Search box always visible; extra filters fold away behind a "Filters" button on phones. */
+export function FilterBar({ search, children, active = 0 }: { search: ReactNode; children?: ReactNode; active?: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-wrap gap-3 border-b border-line p-3 sm:p-4">
+      <div className="flex min-w-56 flex-1 gap-2">
+        <div className="min-w-0 flex-1">{search}</div>
+        {children && (
+          <button
+            type="button"
+            onClick={() => setOpen(!open)}
+            aria-expanded={open}
+            className={`relative inline-flex h-[46px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold sm:hidden ${open ? "border-navy-900 bg-navy-900 text-white" : "border-line bg-white text-navy-900"}`}
+          >
+            <SlidersHorizontal className="h-4 w-4" /> Filters
+            {active > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-teal-500 px-1 text-[11px] text-white">{active}</span>}
+          </button>
+        )}
+      </div>
+      {children && <div className={`${open ? "grid" : "hidden"} w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:flex-wrap [&>*:first-child]:col-span-2`}>{children}</div>}
+    </div>
+  );
+}
+
+/** Shrinks a fixed-width document (A4 invoice, bill preview) to fit narrow screens. Print is unaffected. */
+export function FitToWidth({ width, children }: { width: number; children: ReactNode }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  const [h, setH] = useState<number | null>(null);
+  useEffect(() => {
+    const o = outer.current;
+    const i = inner.current;
+    if (!o || !i) return;
+    const update = () => {
+      const sc = Math.min(1, o.clientWidth / width);
+      setScale(sc);
+      setH(sc < 1 ? i.offsetHeight * sc : null);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(o);
+    ro.observe(i);
+    return () => ro.disconnect();
+  }, [width]);
+  return (
+    <div ref={outer} className="fit-box w-full" style={h !== null ? { height: h, overflow: "hidden" } : undefined}>
+      <div ref={inner} className={scale < 1 ? "fit-scaled" : ""} style={scale < 1 ? { width, transform: `scale(${scale})`, transformOrigin: "top left" } : undefined}>
+        {children}
+      </div>
+    </div>
   );
 }

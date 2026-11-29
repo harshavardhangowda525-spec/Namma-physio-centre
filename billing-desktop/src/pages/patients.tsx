@@ -8,7 +8,7 @@ import { AppointmentForm } from "./appointments";
 import type { Settings } from "../../server/settings";
 import { downloadReportPdf } from "../pdf";
 import { DocumentSignatureModal } from "../signature-pad";
-import { Button, Empty, ErrorNote, Field, Modal, PageTitle, StatusBadge, fmtDate, fmtDateTime, money, useLoad, useToast } from "../ui";
+import { Button, Empty, ErrorNote, Field, MobileList, MobileRow, Modal, PageTitle, StatusBadge, fmtDate, fmtDateTime, money, useLoad, useToast } from "../ui";
 
 type Patient = {
   id: number; patientCode: string; name: string; phone: string | null; email: string | null; gender: string | null; dateOfBirth: string | null;
@@ -86,17 +86,31 @@ export function PatientsPage() {
     <div>
       <PageTitle title="Patients" subtitle={data ? `${data.total} patient${data.total === 1 ? "" : "s"}` : " "} actions={can("patients.write") && <Button onClick={() => setParams({ new: "1" })}><UserPlus className="h-4 w-4" /> New patient</Button>} />
       <div className="card overflow-hidden">
-        <div className="border-b border-line p-4">
+        <div className="border-b border-line p-3 sm:p-4">
           <label className="relative block">
             <span className="sr-only">Search patients</span>
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
-            <input autoFocus className="input pl-9" placeholder="Search by name, phone, patient ID or email" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="input pl-9" placeholder="Search name, phone or ID" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
         </div>
         {data && data.items.length === 0 ? (
           <Empty icon={<Users className="h-5 w-5" />} title={debounced ? "No patients match your search" : "No patients yet"}>{!debounced && "Create your first patient to start billing."}</Empty>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <MobileList className={loading ? "opacity-60" : ""}>
+            {data?.items.map((p) => (
+              <MobileRow
+                key={p.id}
+                onClick={() => nav(`/patients/${p.id}`)}
+                leading={<span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-teal-50 text-sm font-semibold text-teal-700">{p.name.charAt(0)}</span>}
+                title={p.name}
+                meta={<>{p.patientCode}{p.phone ? ` · ${p.phone}` : ""}</>}
+                right={p.outstanding ? <span className="text-rose-700">{money(p.outstanding)}</span> : undefined}
+                badge={p.outstanding ? <span className="text-[11px] font-medium text-rose-700">due</span> : undefined}
+              />
+            ))}
+          </MobileList>
+          <div className="hidden overflow-x-auto sm:block">
             <table className="table">
               <thead><tr><th>Patient</th><th>ID</th><th>Phone</th><th>Last invoice</th><th className="text-right">Outstanding</th></tr></thead>
               <tbody className={loading ? "opacity-60" : ""}>
@@ -112,6 +126,7 @@ export function PatientsPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
         {data && data.total > 50 && (
           <div className="flex items-center justify-end gap-2 p-4 text-sm">
@@ -239,10 +254,10 @@ export function PatientDetailPage() {
         </div>
 
         <div className="card overflow-hidden">
-          <div className="flex flex-wrap gap-1 border-b border-line p-2" role="tablist">
+          <div className="flex gap-1 overflow-x-auto border-b border-line p-2 sm:flex-wrap" role="tablist">
             {(["billing", "appointments", ...(can("clinical.read") ? ["clinical"] : [])] as const).map((t) => (
               <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t as typeof tab)}
-                className={`rounded-lg px-4 py-2 text-sm font-semibold capitalize ${tab === t ? "bg-teal-50 text-teal-800" : "text-muted hover:text-navy-900"}`}>
+                className={`shrink-0 rounded-lg px-4 py-2.5 text-sm font-semibold whitespace-nowrap capitalize ${tab === t ? "bg-teal-50 text-teal-800" : "text-muted hover:text-navy-900"}`}>
                 {t === "clinical" ? <span className="inline-flex items-center gap-1.5"><Lock className="h-3.5 w-3.5" /> Treatment &amp; clinical notes</span> : t === "billing" ? "Billing history" : "Sessions & appointments"}
               </button>
             ))}
@@ -250,7 +265,13 @@ export function PatientDetailPage() {
           {tab === "billing" && (
             <div>
               {data.invoices.length === 0 ? <Empty title="No invoices yet" /> : (
-                <div className="overflow-x-auto">
+                <>
+                <MobileList>
+                  {data.invoices.map((i) => (
+                    <MobileRow key={i.id} onClick={() => nav(`/invoices/${i.id}`)} title={i.invoice_no} meta={<>{fmtDate(i.invoice_date)} · Paid {money(i.paid)}</>} right={money(i.total)} badge={<StatusBadge status={i.status} />} />
+                  ))}
+                </MobileList>
+                <div className="hidden overflow-x-auto sm:block">
                   <table className="table">
                     <thead><tr><th>Invoice</th><th>Date</th><th className="text-right">Total</th><th className="text-right">Paid</th><th>Status</th></tr></thead>
                     <tbody>{data.invoices.map((i) => (
@@ -260,11 +281,17 @@ export function PatientDetailPage() {
                     ))}</tbody>
                   </table>
                 </div>
+                </>
               )}
               {data.payments.length > 0 && (
                 <>
                   <h3 className="px-4 pt-6 pb-2 text-sm font-semibold">Payments</h3>
-                  <div className="overflow-x-auto">
+                  <MobileList>
+                    {data.payments.map((pay) => (
+                      <MobileRow key={pay.id} onClick={() => nav(`/receipts/${pay.id}`)} title={pay.receipt_no} meta={<>for {pay.invoice_no} · {pay.method} · {fmtDate(pay.paid_on)}</>} right={money(pay.amount)} />
+                    ))}
+                  </MobileList>
+                  <div className="hidden overflow-x-auto sm:block">
                     <table className="table"><tbody>{data.payments.map((pay) => (
                       <tr key={pay.id} className="row-link" onClick={() => nav(`/receipts/${pay.id}`)}>
                         <td className="font-medium">{pay.receipt_no}</td><td className="text-muted">for {pay.invoice_no}</td><td>{pay.method}</td><td>{fmtDate(pay.paid_on)}</td><td className="num text-right font-semibold">{money(pay.amount)}</td>
@@ -318,7 +345,17 @@ export function PatientDetailPage() {
                   )}
                 </div>
               </div>
-              <div className="overflow-x-auto">
+              <MobileList>
+                {data.appointments.map((a) => (
+                  <MobileRow
+                    key={a.id}
+                    title={<>{fmtDate(a.date)} · {a.time}</>}
+                    meta={<><span className="capitalize">{a.visit_type}</span>{a.physiotherapist ? ` · ${a.physiotherapist}` : ""}{a.notes && <span className="block">{a.notes}</span>}</>}
+                    badge={<StatusBadge status={a.status} />}
+                  />
+                ))}
+              </MobileList>
+              <div className="hidden overflow-x-auto sm:block">
                 <table className="table">
                   <thead><tr><th>Date</th><th>Time</th><th>Type</th><th>Physiotherapist</th><th>Notes</th><th>Status</th></tr></thead>
                   <tbody>{data.appointments.map((a) => (
@@ -344,7 +381,7 @@ export function PatientDetailPage() {
         docType="session_statement"
         docId={p.id}
         docLabel={`Treatment Session Statement (${p.patientCode})`}
-        defaultSignerName={settings?.clinic.signerName || "Sunil Kumar"}
+        defaultSignerName={settings?.clinic.signerName || "Dr. Sunil Kumar PT"}
         defaultQualification={settings?.clinic.signerQualification || ""}
         onSigned={(sig) => setStmtSig(sig)}
       />

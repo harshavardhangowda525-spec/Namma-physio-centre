@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { get } from "../api";
 import { useAuth } from "../auth";
-import { Button, Empty, PageTitle, StatusBadge, fmtDate, money, useLoad } from "../ui";
+import { Button, Empty, MobileList, MobileRow, PageTitle, StatusBadge, fmtDate, money, useLoad } from "../ui";
 
 type Dash = {
   financial: boolean;
@@ -30,14 +30,14 @@ function Stat({ label, value, sub, icon: Icon, onClick }: { label: string; value
       role={onClick ? "button" : undefined}
       tabIndex={onClick ? 0 : undefined}
       onKeyDown={onClick ? (e) => (e.key === "Enter" || e.key === " ") && onClick() : undefined}
-      className={`card p-5 ${onClick ? "cursor-pointer transition hover:-translate-y-0.5 hover:border-teal-300" : ""}`}
+      className={`card p-4 sm:p-5 ${onClick ? "cursor-pointer active:scale-[.98] transition hover:-translate-y-0.5 hover:border-teal-300" : ""}`}
     >
       <div className="flex items-center justify-between">
-        <p className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</p>
-        <span className="grid h-8 w-8 place-items-center rounded-lg bg-teal-50 text-teal-600"><Icon className="h-4 w-4" /></span>
+        <p className="text-[11px] font-semibold tracking-wide text-muted uppercase sm:text-xs">{label}</p>
+        <span className="hidden h-8 w-8 sm:grid place-items-center rounded-lg bg-teal-50 text-teal-600"><Icon className="h-4 w-4" /></span>
       </div>
-      <p className="num mt-3 font-display text-3xl text-navy-900">{value}</p>
-      {sub && <p className="mt-1 text-xs text-muted">{sub}</p>}
+      <p className="num mt-2 font-display text-xl text-navy-900 sm:mt-3 sm:text-3xl">{value}</p>
+      {sub && <p className="mt-1 text-[11px] leading-snug text-muted sm:text-xs">{sub}</p>}
     </div>
   );
 }
@@ -160,16 +160,16 @@ export function DashboardPage() {
       <PageTitle
         title={`${greet}, ${user?.displayName.split(" ").slice(0, 2).join(" ")}`}
         subtitle={new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
-        actions={<>
+        actions={<div className="hidden flex-wrap gap-2 sm:flex">
           {can("patients.write") && <Button variant="secondary" onClick={() => nav("/patients?new=1")}><UserPlus className="h-4 w-4" /> New patient</Button>}
           {can("detailed_bills.write") && <Button variant="secondary" onClick={() => nav("/detailed-bills/new")}><FileSpreadsheet className="h-4 w-4" /> Detailed physiotherapy bill</Button>}
           {can("invoices.write") && <Button onClick={() => nav("/invoices/new")}><FilePlus2 className="h-4 w-4" /> New invoice</Button>}
-        </>}
+        </div>}
       />
       {error && <p className="text-rose-600">{error}</p>}
       {data && (
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             {data.financial ? (
               <>
                 <Stat label="Today's collections" value={money(data.todayCollected)} sub={`Billed today ${money(data.todayBilled)}`} icon={IndianRupee} onClick={() => nav("/reports")} />
@@ -234,7 +234,13 @@ export function DashboardPage() {
                 <Link to="/reports?tab=payments" className="text-xs font-semibold text-teal-700">Payment history</Link>
               </div>
               {data.recentPayments.length === 0 ? <Empty title="No payments recorded yet" /> : (
-                <div className="overflow-x-auto">
+                <>
+                <MobileList className="mt-2">
+                  {data.recentPayments.map((p) => (
+                    <MobileRow key={p.id} onClick={() => nav(`/receipts/${p.id}`)} title={p.patient_name} meta={<>{p.receipt_no} · {p.method} · {fmtDate(p.paid_on)}</>} right={money(p.amount)} />
+                  ))}
+                </MobileList>
+                <div className="hidden overflow-x-auto sm:block">
                   <table className="table mt-2">
                     <thead><tr><th>Receipt</th><th>Patient</th><th>Method</th><th>Date</th><th className="text-right">Amount</th></tr></thead>
                     <tbody>{data.recentPayments.map((p) => (
@@ -244,6 +250,7 @@ export function DashboardPage() {
                     ))}</tbody>
                   </table>
                 </div>
+                </>
               )}
             </div>
           )}

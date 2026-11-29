@@ -41,11 +41,22 @@
   .num { font-variant-numeric: tabular-nums; }
 }
 
+/* ---------- phones: bigger tap targets, no iOS zoom on focus, room for the bottom tab bar ---------- */
+:root { --tabbar-h: calc(64px + env(safe-area-inset-bottom)); }
+@media (min-width: 1024px) { :root { --tabbar-h: 0px; } }
+@media (max-width: 639px) {
+  .input { font-size: 16px; min-height: 46px; }
+  .table th, .table td { padding-left: 0.75rem; padding-right: 0.75rem; }
+}
+html { -webkit-tap-highlight-color: transparent; }
+
 /* ---------- print ---------- */
 @media print {
   @page { size: A4; margin: 0; }
   body { background: white !important; }
   .no-print { display: none !important; }
+  .fit-scaled { transform: none !important; }
+  .fit-box { height: auto !important; overflow: visible !important; }
   .print-area { box-shadow: none !important; border: none !important; margin: 0 !important; }
   .receipt-print @page { size: 80mm auto; }
 }

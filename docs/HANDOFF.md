@@ -1,6 +1,6 @@
 # Handoff: current state & next steps
 
-_Last updated: 2026-11-29 (wide landscape service cards; doctor shown as "Dr. Sunil Kumar PT"; clinic title on every page of the Detailed Physiotherapy Bill PDF). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
+_Last updated: 2026-11-29 (billing app made phone-friendly; wide service cards; "Dr. Sunil Kumar PT"; clinic title on every detailed bill PDF page). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
 
 ## Continuation prompt
 Paste this into a new session (Claude Code, Antigravity, etc.) with the GitHub repo attached:
@@ -59,6 +59,12 @@ to main (and keep feat/client-enhancements-v2 in sync).
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
 ## Latest changes (Nov 29)
+- **Billing app is phone-friendly** (Dr. Sunil uses it on his phone; desktop/laptop layout from `lg` up is unchanged). Waiting for the client's feedback on convenience.
+  - `src/layout.tsx`: phone bottom tab bar (Home · Patients · Bills · Appointments · More = drawer), round "+" quick-create button with a bottom sheet (new invoice / detailed bill / patient / appointment; `/appointments?new=1` opens the form), compact demo banner, account initial instead of "Menu".
+  - `src/ui.tsx`: `MobileList`/`MobileRow` (phone card rows; tables only from `sm` up), `FilterBar` (search always shown, other filters fold behind "Filters (n)"), `FitToWidth` (scales A4 invoice/receipt/bill preview to the screen; print unaffected via `.fit-scaled`/`.fit-box` in `styles.css`). Small buttons 40px on phones; inputs 46px and 16px text (no iOS zoom). `--tabbar-h` CSS var positions bottom bars.
+  - Phone cards: invoices, detailed bills, patients, patient billing/payments/sessions, dashboard recent transactions (2-column stat tiles). Appointments: time badge, Clinic/Home, tap-to-Call, Mark complete/Confirm/Edit buttons.
+  - Invoice & receipt views: sticky bottom bar (Payment · PDF · Print · Sign). Detailed bill builder: sticky bar with running total + Save · PDF · Share; session rows as cards with big inputs; Edit/Preview tabs full width.
+  - Verified: no sideways scrolling on any of 12 screens at iPhone 13 (390px) and Pixel 7 (412px); 50/50 tests pass. Gotcha: Tailwind's `table` class sets `display:table`, so hide tables with a wrapping `div.hidden sm:block`, not `hidden` on the table.
 - **Services cards wider/elongated** (`website/src/components/services.tsx`, shared by homepage + /services): landscape cards, image left (42%) + icon, title, summary, up to 3 short condition chips (<=34 chars) and Explore/Enquire on the right. 2 per row on desktop, 1 landscape per row on tablet, stacked on phones; an odd last card is centred at half width. Modal unchanged.
 - **Doctor name** now `"Dr. Sunil Kumar PT"` (`doctor.name`), `shortName` `"Dr. Sunil Kumar"` in `website/src/content/clinic.ts` (used on home, about, JSON-LD, emails). Billing default signer (`server/settings.ts`) and PDF fallback also `Dr. Sunil Kumar PT`; demo admin display name updated. **Qualifications still pending**: when the client sends them, add to `doctor.qualifications` (website) and Settings → signer qualification (billing).
 - **Detailed Physiotherapy Bill PDF** (`billing-desktop/src/pdf.ts`, `buildDetailedBillPdfDoc`): clinic title (name, address, phone) is drawn on every page; continuation pages show a "DETAILED PHYSIOTHERAPY BILL (continued) | patient | Bill No." strip, then the grey Sl. No/Date/Day/Particulars/Amount header, then sessions. Multi-page bills get "Page X of Y".

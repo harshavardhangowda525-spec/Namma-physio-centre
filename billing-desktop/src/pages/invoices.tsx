@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { get } from "../api";
 import { useAuth } from "../auth";
-import { Button, Empty, PageTitle, StatusBadge, fmtDate, money, useLoad } from "../ui";
+import { Button, Empty, FilterBar, MobileList, MobileRow, PageTitle, StatusBadge, fmtDate, money, useLoad } from "../ui";
 
 type Row = { id: number; invoice_no: string; invoice_date: string; total: number; paid: number; status: string; patient_name: string; patient_code: string };
 
@@ -46,20 +46,40 @@ export function InvoicesPage() {
         }
       />
       <div className="card overflow-hidden">
-        <div className="flex flex-wrap gap-3 border-b border-line p-4">
-          <label className="relative min-w-56 flex-1">
-            <span className="sr-only">Search invoices</span>
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
-            <input className="input pl-9" placeholder="Invoice number, patient name, ID or phone" value={q} onChange={(e) => setQ(e.target.value)} />
-          </label>
+        <FilterBar
+          active={[status, from, to].filter(Boolean).length}
+          search={
+            <label className="relative block">
+              <span className="sr-only">Search invoices</span>
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
+              <input className="input pl-9" placeholder="Search invoices" value={q} onChange={(e) => setQ(e.target.value)} />
+            </label>
+          }
+        >
           <select className="input sm:!w-40" value={status} onChange={(e) => (setStatus(e.target.value), setPage(0))} aria-label="Status">
             <option value="">All statuses</option><option value="outstanding">Outstanding</option><option value="unpaid">Unpaid</option><option value="partial">Part-paid</option><option value="paid">Paid</option><option value="void">Void</option>
           </select>
           <input className="input sm:!w-40" type="date" value={from} onChange={(e) => (setFrom(e.target.value), setPage(0))} aria-label="From date" />
           <input className="input sm:!w-40" type="date" value={to} onChange={(e) => (setTo(e.target.value), setPage(0))} aria-label="To date" />
-        </div>
+        </FilterBar>
         {data && data.items.length === 0 ? <Empty icon={<FileText className="h-5 w-5" />} title="No invoices found" /> : (
-          <div className="overflow-x-auto">
+          <>
+          <MobileList className={loading ? "opacity-60" : ""}>
+            {data?.items.map((i) => {
+              const due = i.status !== "void" ? i.total - i.paid : 0;
+              return (
+                <MobileRow
+                  key={i.id}
+                  onClick={() => nav(`/invoices/${i.id}`)}
+                  title={i.patient_name}
+                  meta={<>{i.invoice_no} · {fmtDate(i.invoice_date)}{due > 0 && <span className="block font-semibold text-rose-700">Balance {money(due)}</span>}</>}
+                  right={money(i.total)}
+                  badge={<StatusBadge status={i.status} />}
+                />
+              );
+            })}
+          </MobileList>
+          <div className="hidden overflow-x-auto sm:block">
             <table className="table">
               <thead><tr><th>Invoice</th><th>Date</th><th>Patient</th><th className="text-right">Total</th><th className="text-right">Balance</th><th>Status</th></tr></thead>
               <tbody className={loading ? "opacity-60" : ""}>
@@ -76,6 +96,7 @@ export function InvoicesPage() {
               </tbody>
             </table>
           </div>
+          </>
         )}
         {data && data.total > 50 && (
           <div className="flex items-center justify-end gap-2 p-4 text-sm">
