@@ -251,7 +251,7 @@ function buildSeedState(): DemoState {
   };
 
   const users: DemoUser[] = [
-    { id: 1, username: "dr.sunil", display_name: "Dr. Sunil Kumar", role: "admin", active: 1, must_change_password: 0, last_login_at: now },
+    { id: 1, username: "dr.sunil", display_name: "Dr. Sunil Kumar PT", role: "admin", active: 1, must_change_password: 0, last_login_at: now },
     { id: 2, username: "dr.kavitha", display_name: "Dr. Kavitha Nair", role: "physiotherapist", active: 1, must_change_password: 0, last_login_at: shiftDays(t, -1) + "T09:15:00Z" },
     { id: 3, username: "reception", display_name: "Ramesh Gowda", role: "reception", active: 1, must_change_password: 0, last_login_at: now },
   ];

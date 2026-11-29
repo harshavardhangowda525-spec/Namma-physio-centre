@@ -703,21 +703,42 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
   const startDate = b.treatmentStartDate || sessions[0]?.date || "";
   const endDate = b.treatmentEndDate || sessions[sessions.length - 1]?.date || "";
 
-  // Subtle clinic header above the reference table so insurance reviewers have verified clinic details
-  doc.setFont("times", "bold");
-  doc.setFontSize(13.5);
-  doc.setTextColor(0, 0, 0);
-  doc.text(cleanText(s.clinic.name).toUpperCase(), 105, 15, { align: "center" });
-  doc.setFont("times", "normal");
-  doc.setFontSize(9);
-  doc.setTextColor(60, 60, 60);
-  const subLine = [s.clinic.address ? cleanText(s.clinic.address) : "", s.clinic.phone ? `Ph: ${cleanText(s.clinic.phone)}` : ""]
-    .filter(Boolean)
-    .join("  |  ");
-  const subWrapped = doc.splitTextToSize(subLine, tableW) as string[];
-  doc.text(subWrapped, 105, 19.5, { align: "center" });
+  // Clinic title drawn at the top of EVERY page so each sheet of the bill is identifiable on its own
+  const drawClinicTitle = (): number => {
+    doc.setFont("times", "bold");
+    doc.setFontSize(13.5);
+    doc.setTextColor(0, 0, 0);
+    doc.text(cleanText(s.clinic.name).toUpperCase(), 105, 15, { align: "center" });
+    doc.setFont("times", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(60, 60, 60);
+    const subLine = [s.clinic.address ? cleanText(s.clinic.address) : "", s.clinic.phone ? `Ph: ${cleanText(s.clinic.phone)}` : ""]
+      .filter(Boolean)
+      .join("  |  ");
+    const subWrapped = doc.splitTextToSize(subLine, tableW) as string[];
+    doc.text(subWrapped, 105, 19.5, { align: "center" });
+    doc.setDrawColor(0, 0, 0);
+    doc.setLineWidth(0.28);
+    doc.setTextColor(0, 0, 0);
+    return 20 + subWrapped.length * 3.8 + 2;
+  };
 
-  let y = 20 + subWrapped.length * 3.8 + 2;
+  // Continuation page: clinic title, then a "continued" strip naming the patient & bill, then the table header
+  const startContinuationPage = () => {
+    doc.addPage();
+    y = drawClinicTitle();
+    const ch = 7.4;
+    doc.rect(xSl, y, tableW, ch, "S");
+    doc.setFont("times", "bold");
+    doc.setFontSize(10.5);
+    doc.text("DETAILED PHYSIOTHERAPY BILL (continued)", xSl + 2.5, y + 5);
+    doc.setFont("times", "normal");
+    const ref = cleanText(`${b.patientName}  |  Bill No. ${b.billNo}`);
+    doc.text((doc.splitTextToSize(ref, tableW * 0.42) as string[])[0] ?? "", rightX - 2.5, y + 5, { align: "right" });
+    y += ch;
+  };
+
+  let y = drawClinicTitle();
 
   doc.setDrawColor(0, 0, 0);
   doc.setLineWidth(0.28);
@@ -801,8 +822,7 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
     const rh = Math.max(7.2, partLines.length * 4.8 + 2.4);
 
     if (y + rh > bottomLimit) {
-      doc.addPage();
-      y = 20;
+      startContinuationPage();
       drawSessionHeader();
     }
 
@@ -830,8 +850,7 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
   const totalsBlockH = spacerH + 8 + wordsH;
 
   if (y + totalsBlockH > bottomLimit) {
-    doc.addPage();
-    y = 20;
+    startContinuationPage();
     drawSessionHeader();
   }
 
@@ -868,8 +887,8 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
   // Signature & Clinic Stamp Block below totals (client-requested enhancement)
   const sigBlockH = 38;
   if (y + sigBlockH > pageH - 14) {
-    doc.addPage();
-    y = 24;
+    startContinuationPage();
+    y += 8;
   } else {
     y += 8;
   }
@@ -898,7 +917,7 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
   doc.setFont("times", "bold");
   doc.setFontSize(10.5);
   doc.setTextColor(0, 0, 0);
-  const signerLabel = b.signature?.signerName || s.clinic.signerName || "Sunil Kumar";
+  const signerLabel = b.signature?.signerName || s.clinic.signerName || "Dr. Sunil Kumar PT";
   doc.text(cleanText(signerLabel), sigCenterX, y + 22, { align: "center" });
 
   let metaY = y + 26.2;
@@ -922,6 +941,18 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
     doc.setFontSize(8);
     doc.setTextColor(120, 120, 120);
     doc.text("Sample demonstration document (fictional patient data)", 105, pageH - 8, { align: "center" });
+  }
+
+  const pageCount = doc.getNumberOfPages();
+  if (pageCount > 1) {
+    for (let i = 1; i <= pageCount; i++) {
+      doc.setPage(i);
+      doc.setFont("times", "normal");
+      doc.setFontSize(8.5);
+      doc.setTextColor(90, 90, 90);
+      doc.text(`Page ${i} of ${pageCount}`, rightX, pageH - 12, { align: "right" });
+    }
+    doc.setPage(pageCount);
   }
 
   return doc;

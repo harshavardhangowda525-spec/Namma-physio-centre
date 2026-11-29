@@ -67,7 +67,7 @@ export const defaultSettings: Settings = {
     registrationNote: "",
     logoDataUrl: null,
     stampDataUrl: null,
-    signerName: "Sunil Kumar",
+    signerName: "Dr. Sunil Kumar PT",
     signerQualification: "",
   },
   invoice: {

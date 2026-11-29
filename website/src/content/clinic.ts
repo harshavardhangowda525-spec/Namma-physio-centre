@@ -68,8 +68,8 @@ export const clinic = {
 } as const;
 
 export const doctor = {
-  name: "Sunil Kumar",
-  shortName: "Sunil Kumar",
+  name: "Dr. Sunil Kumar PT",
+  shortName: "Dr. Sunil Kumar",
   role: "Physiotherapist",
   experienceYears: 18, // confirmed by the clinic owner (Nov 2026)
   experienceHighlight: "18+ Years",
@@ -79,7 +79,7 @@ export const doctor = {
   certifications: [] as string[],
   registration: null as string | null,
   biography: [
-    "Sunil Kumar brings over eighteen years of clinical physiotherapy and rehabilitation experience, with a patient-centered approach focused on understanding individual conditions, functional limitations and recovery needs.",
+    "Dr. Sunil Kumar brings over eighteen years of clinical physiotherapy and rehabilitation experience, with a patient-centered approach focused on understanding individual conditions, functional limitations and recovery needs.",
     "His treatment approach combines detailed clinical assessment, evidence-based physiotherapy practices and customized treatment protocols. Each rehabilitation program is planned according to the patient's condition, physical abilities and individual recovery goals.",
     "At Namma Physiotherapy Centre, the focus is on supporting patients in improving mobility, regaining strength, managing physical limitations and progressing towards greater functional independence through structured physiotherapy care.",
   ],

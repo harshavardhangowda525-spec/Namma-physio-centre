@@ -77,7 +77,7 @@ export default function AboutPage() {
                     variant={2}
                     className="h-full w-full"
                     priority
-                    label="Authentic portrait of Sunil Kumar · to be supplied"
+                    label="Authentic portrait of Dr. Sunil Kumar · to be supplied"
                   />
                 </MaskReveal>
               </Parallax>

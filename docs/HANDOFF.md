@@ -1,6 +1,6 @@
 # Handoff: current state & next steps
 
-_Last updated: 2026-11-28 (approved "Caring Circle" logo applied; self-sliding reviews carousel with full-review pop-up). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
+_Last updated: 2026-11-29 (wide landscape service cards; doctor shown as "Dr. Sunil Kumar PT"; clinic title on every page of the Detailed Physiotherapy Bill PDF). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
 
 ## Continuation prompt
 Paste this into a new session (Claude Code, Antigravity, etc.) with the GitHub repo attached:
@@ -58,7 +58,12 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Nov 28, evening)
+## Latest changes (Nov 29)
+- **Services cards wider/elongated** (`website/src/components/services.tsx`, shared by homepage + /services): landscape cards, image left (42%) + icon, title, summary, up to 3 short condition chips (<=34 chars) and Explore/Enquire on the right. 2 per row on desktop, 1 landscape per row on tablet, stacked on phones; an odd last card is centred at half width. Modal unchanged.
+- **Doctor name** now `"Dr. Sunil Kumar PT"` (`doctor.name`), `shortName` `"Dr. Sunil Kumar"` in `website/src/content/clinic.ts` (used on home, about, JSON-LD, emails). Billing default signer (`server/settings.ts`) and PDF fallback also `Dr. Sunil Kumar PT`; demo admin display name updated. **Qualifications still pending**: when the client sends them, add to `doctor.qualifications` (website) and Settings → signer qualification (billing).
+- **Detailed Physiotherapy Bill PDF** (`billing-desktop/src/pdf.ts`, `buildDetailedBillPdfDoc`): clinic title (name, address, phone) is drawn on every page; continuation pages show a "DETAILED PHYSIOTHERAPY BILL (continued) | patient | Bill No." strip, then the grey Sl. No/Date/Day/Particulars/Amount header, then sessions. Multi-page bills get "Page X of Y".
+
+## Earlier changes (Nov 28, evening)
 - **Logo approved by client: "Caring Circle"** (two hands circling a person in motion). Applied everywhere:
   - Website: `Logo` component in `website/src/components/ui.tsx` (header, footer white version, appointment pages), `website/public/brand/logo-mark.png` + `logo-mark-white.png`, browser-tab icon `website/src/app/icon.png`, iPhone icon `apple-icon.png` (old `icon.svg` removed).
   - Billing app: `billing-desktop/src/brand.ts` (inline PNG data URLs) used by the sidebar/login `Logo`, on-screen invoices/receipts, generated PDFs (fallback when no clinic logo uploaded in Settings), Settings preview; browser-tab icon `src/assets/favicon.png`; installer icon `billing-desktop/build/icon.png` (`electron-builder.yml`).
@@ -83,5 +88,5 @@ to main (and keep feat/client-enhancements-v2 in sync).
 - [ ] **Client Design & Clinical Sign-Offs**:
   1. Choose one of the 3 logo concepts on `/brand-concepts` (or keep current logo).
   2. Confirm whether to enable expanded Infinity Web & Apps footer CTA (`NEXT_PUBLIC_SHOW_EXPANDED_DEV_CTA=true`).
-  3. Confirm Sunil Kumar's formal degree & registration number from official certificates (do **not** use unverified KiviHealth directory listing showing `20+ years`).
+  3. Add Dr. Sunil Kumar PT's qualifications once the client sends them (client said they will). Confirm formal degree & registration number from official certificates (do **not** use unverified KiviHealth directory listing showing `20+ years`).
   4. Confirm proposed conditions in Neurological Rehabilitation, Post-Surgical Rehabilitation (combined TKR/PKR wording), and Knee Injury Rehabilitation.

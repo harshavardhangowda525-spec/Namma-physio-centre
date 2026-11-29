@@ -14,28 +14,12 @@ import { staggerItem, Stagger } from "./motion";
 import { buttonClass } from "./ui";
 
 /**
- * Computes responsive 4-col (tablet) / 6-col (desktop) grid placement classes so
- * 7 cards (or 10/11 cards) always maintain identical card widths and center the
- * final row cleanly without awkward single-card gaps.
+ * Wide, landscape service cards: two per row on desktop, one per row on
+ * tablets (still landscape), stacked on phones. An odd final card is centred
+ * at normal width instead of stretching across the whole row.
  */
 function gridPlacementClass(index: number, total: number): string {
-  const base = "sm:col-span-2 lg:col-span-2";
-  const classes = [base];
-
-  // Tablet (2 cards per row via sm:grid-cols-4): center odd last card
-  if (total % 2 === 1 && index === total - 1) {
-    classes.push("sm:max-lg:col-start-2");
-  }
-
-  // Desktop (3 cards per row via lg:grid-cols-6):
-  const rem3 = total % 3;
-  if (rem3 === 1 && index === total - 1) {
-    classes.push("lg:col-start-3");
-  } else if (rem3 === 2 && index === total - 2) {
-    classes.push("lg:col-start-2");
-  }
-
-  return classes.join(" ");
+  return total % 2 === 1 && index === total - 1 ? "lg:col-span-2 lg:mx-auto lg:w-[calc(50%-14px)]" : "";
 }
 
 export function ServiceCard({
@@ -52,63 +36,78 @@ export function ServiceCard({
   const Icon = serviceIcons[service.icon];
   const isHome = service.slug === "home-visit-physiotherapy";
   const bookHref = `/book?type=${isHome ? "home" : "clinic"}&service=${encodeURIComponent(service.slug)}&reason=${encodeURIComponent(service.title)}`;
+  const highlights = service.conditions.filter((c) => c.length <= 34).slice(0, 3);
 
   return (
     <motion.article variants={staggerItem} className={`h-full ${gridPlacementClass(index, total)}`}>
-      <div className="group card relative flex h-full w-full flex-col overflow-hidden text-left transition-all duration-500 ease-[var(--ease-out-expo)] hover:-translate-y-1.5 hover:border-teal-200 hover:shadow-[var(--shadow-lift)]">
+      <div className="group card relative flex h-full w-full flex-col overflow-hidden text-left transition-all duration-500 ease-[var(--ease-out-expo)] hover:-translate-y-1 hover:border-teal-200 hover:shadow-[var(--shadow-lift)] sm:flex-row">
         <button
           type="button"
           onClick={() => onOpen(service)}
           aria-haspopup="dialog"
           aria-label={`Explore ${service.title}`}
-          className="flex flex-1 flex-col text-left focus-visible:outline-offset-[-3px]"
+          tabIndex={-1}
+          className="relative aspect-[3/2] w-full shrink-0 overflow-hidden sm:aspect-auto sm:w-[42%] sm:min-h-[280px]"
         >
-          <div className="relative aspect-[3/2] w-full overflow-hidden">
-            <div className="h-full w-full transition-transform duration-[1.2s] ease-[var(--ease-out-expo)] group-hover:scale-[1.05]">
-              <Media
-                src={service.image}
-                alt={`${service.title} — illustrative clinical rehabilitation scene`}
-                icon={Icon}
-                variant={index}
-                className="h-full w-full"
-                sizes="(min-width:1024px) 33vw, (min-width:640px) 50vw, 100vw"
-              />
-            </div>
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-navy-950/30 via-transparent to-transparent opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
+          <div className="absolute inset-0 transition-transform duration-[1.2s] ease-[var(--ease-out-expo)] group-hover:scale-[1.05]">
+            <Media
+              src={service.image}
+              alt={`${service.title} — illustrative clinical rehabilitation scene`}
+              icon={Icon}
+              variant={index}
+              className="h-full w-full"
+              sizes="(min-width:1024px) 26vw, (min-width:640px) 42vw, 100vw"
+            />
           </div>
-
-          <div className="flex flex-1 flex-col px-6 pt-6 pb-4">
-            <div className="flex items-center gap-3">
-              <span className="grid h-10 w-10 place-items-center rounded-xl bg-teal-50 text-teal-600 ring-1 ring-teal-100 transition-colors duration-500 group-hover:bg-teal-500 group-hover:text-white">
-                <Icon className="h-5 w-5" aria-hidden />
-              </span>
-              {isHome && (
-                <span className="rounded-full bg-cyan-soft px-2.5 py-1 text-[11px] font-semibold text-navy-700">
-                  At your home
-                </span>
-              )}
-            </div>
-            <h3 className="mt-4 text-xl font-medium text-navy-900">{service.title}</h3>
-            <p className="mt-2 text-[15px] leading-relaxed text-muted">{service.short}</p>
-          </div>
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-navy-950/30 via-transparent to-transparent opacity-0 transition-opacity duration-500 group-hover:opacity-100 sm:bg-gradient-to-r" />
         </button>
 
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-line/70 px-6 py-3.5">
+        <div className="flex min-w-0 flex-1 flex-col">
           <button
             type="button"
             onClick={() => onOpen(service)}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-teal-700 transition hover:text-teal-800"
+            aria-haspopup="dialog"
+            aria-label={`Explore ${service.title}`}
+            className="flex flex-1 flex-col px-6 pt-6 pb-4 text-left focus-visible:outline-offset-[-3px] sm:px-7 sm:pt-7"
           >
-            Explore Service
-            <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden />
+            <span className="flex items-center gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-600 ring-1 ring-teal-100 transition-colors duration-500 group-hover:bg-teal-500 group-hover:text-white">
+                <Icon className="h-5 w-5" aria-hidden />
+              </span>
+              {isHome && (
+                <span className="rounded-full bg-cyan-soft px-2.5 py-1 text-[11px] font-semibold text-navy-700">At your home</span>
+              )}
+            </span>
+            <h3 className="mt-4 text-xl leading-snug font-medium text-navy-900 sm:text-[22px]">{service.title}</h3>
+            <span className="mt-2 block text-[15px] leading-relaxed text-muted">{service.short}</span>
+            {highlights.length > 0 && (
+              <span className="mt-4 flex flex-wrap gap-1.5">
+                {highlights.map((c) => (
+                  <span key={c} className="rounded-full bg-cream px-2.5 py-1 text-[12px] font-medium text-navy-800 ring-1 ring-line">
+                    {c}
+                  </span>
+                ))}
+              </span>
+            )}
           </button>
-          <Link
-            href={bookHref}
-            className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3.5 py-1.5 text-xs font-semibold text-navy-900 ring-1 ring-teal-200/80 transition hover:bg-navy-900 hover:text-white hover:ring-navy-900"
-          >
-            <CalendarCheck className="h-3.5 w-3.5" aria-hidden />
-            Enquire
-          </Link>
+
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-line/70 px-6 py-3.5 sm:px-7">
+            <button
+              type="button"
+              onClick={() => onOpen(service)}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-teal-700 transition hover:text-teal-800"
+            >
+              Explore Service
+              <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden />
+            </button>
+            <Link
+              href={bookHref}
+              className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3.5 py-1.5 text-xs font-semibold text-navy-900 ring-1 ring-teal-200/80 transition hover:bg-navy-900 hover:text-white hover:ring-navy-900"
+            >
+              <CalendarCheck className="h-3.5 w-3.5" aria-hidden />
+              Enquire
+            </Link>
+          </div>
         </div>
       </div>
     </motion.article>
@@ -144,7 +143,7 @@ export function ServicesGrid({ services, syncUrl = false }: { services: Service[
 
   return (
     <>
-      <Stagger className="grid grid-cols-1 gap-6 sm:grid-cols-4 lg:grid-cols-6">
+      <Stagger className="grid grid-cols-1 gap-7 lg:grid-cols-2">
         {services.map((s, i) => (
           <ServiceCard key={s.slug} service={s} index={i} total={services.length} onOpen={open} />
         ))}
