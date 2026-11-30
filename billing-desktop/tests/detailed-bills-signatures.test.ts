@@ -97,10 +97,10 @@ describe("electronic handwritten signatures & role-based security", () => {
     });
     expect(saveRes.status).toBe(200);
 
-    // Inspect raw SQLite row to verify base64 PNG is encrypted, never stored in cleartext
-    const rawRow = srv.ctx.db
+    // Inspect raw database row to verify base64 PNG is encrypted, never stored in cleartext
+    const rawRow = (await srv.ctx.db
       .prepare("SELECT image_cipher FROM saved_signatures WHERE user_id = 1")
-      .get() as { image_cipher: string };
+      .get()) as { image_cipher: string };
     expect(rawRow.image_cipher).toBeTruthy();
     expect(rawRow.image_cipher.includes("data:image/png")).toBe(false);
 

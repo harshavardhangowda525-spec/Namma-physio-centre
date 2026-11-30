@@ -58,7 +58,15 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Nov 30, evening)
+## Latest changes (Nov 30, night): billing app goes ONLINE (owner approved)
+- **Why:** Dr. Sunil uses billing on his phone; the GitHub Pages link is only a demo (sessionStorage, public). Chosen: free Vercel + Neon, one system for phone and laptop (desktop version retired for day-to-day use).
+- **Infra:** Neon project `namma-physio-billing` (id `sparkling-glitter-84286325`, region **Singapore** `aws-ap-southeast-1`; Mumbai not available on this account), db `billing`. Vercel project `namma-physio-billing` (root `billing-desktop/`), env: `DATABASE_URL`, `NPB_PUBLIC_ORIGIN=https://namma-physio-billing.vercel.app`, `NPB_SECRET_KEY`, `NPB_SETUP_CODE`, `CRON_SECRET`.
+- **Code:** `server/db.ts` rewritten: async adapter (prepare→get/all/run, transaction via AsyncLocalStorage) over `pg` (Neon) or PGlite (local/tests/desktop); SQLite DDL auto-converted (`toPgDdl`), `?`/`@name`→`$n`, LIKE→ILIKE, INSERT returns id. All routes converted with a TS-compiler codemod (every DB call awaited). Reports use `to_char`/date math. Usernames case-insensitive (`lower()` unique index).
+- **Online security:** host + origin checks against `NPB_PUBLIC_ORIGIN`, HSTS, Secure/HttpOnly/SameSite=Strict cookie, first-run admin setup requires `NPB_SETUP_CODE`, signatures/sync token AES-256-GCM (`aesSecretStore`).
+- **Backups (`server/backup.ts`, Settings → Backups):** JSON export of all tables; "Download backup file"; automatic daily snapshot via Vercel cron `/api/cron/daily` (21:30 UTC = 3:00 AM IST, also syncs website bookings if connected), newest 30 kept in `backup_snapshots`; restore from snapshot or uploaded file (safety snapshot first; clears sessions).
+- Tests: 50/50 on PGlite. Sandbox can't reach Neon on 5432, so the live Neon path is verified on Vercel.
+
+## Changes (Nov 30, evening)
 - Website top menu: **"Our Services" bold, teal, stethoscope icon, soft outline** on every page (`website/src/components/navbar.tsx`); bold in the mobile menu too.
 - Billing **Detailed Physiotherapy Bill PDF: exactly 15 dates per page** (`ROWS_PER_PAGE` in `buildDetailedBillPdfDoc`, `billing-desktop/src/pdf.ts`); 16–30 on page 2, etc. Clinic title + continued strip + column header on every page; totals/signature after the last row.
 - Removed the small grey lead sentence under "Why choose Namma Physiotherapy Centre?" (client request).

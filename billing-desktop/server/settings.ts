@@ -92,8 +92,8 @@ export const defaultSettings: Settings = {
 
 const KEY = "app_settings";
 
-export function getSettings(db: DB): Settings {
-  const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(KEY) as { value: string } | undefined;
+export async function getSettings(db: DB): Promise<Settings> {
+  const row = (await db.prepare("SELECT value FROM settings WHERE key = ?").get(KEY)) as { value: string } | undefined;
   if (!row) return structuredClone(defaultSettings);
   const stored = JSON.parse(row.value);
   const merged = Object.fromEntries(
@@ -103,17 +103,17 @@ export function getSettings(db: DB): Settings {
   return parsed.success ? parsed.data : structuredClone(defaultSettings);
 }
 
-export function saveSettings(db: DB, s: Settings) {
-  db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(KEY, JSON.stringify(s));
+export async function saveSettings(db: DB, s: Settings) {
+  (await db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(KEY, JSON.stringify(s)));
 }
 
 /** Simple key/value state (counters, secrets, timestamps). */
-export function getKV(db: DB, key: string): string | null {
-  const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined;
+export async function getKV(db: DB, key: string): Promise<string | null> {
+  const row = (await db.prepare("SELECT value FROM settings WHERE key = ?").get(key)) as { value: string } | undefined;
   return row?.value ?? null;
 }
 
-export function setKV(db: DB, key: string, value: string | null) {
-  if (value === null) db.prepare("DELETE FROM settings WHERE key = ?").run(key);
-  else db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+export async function setKV(db: DB, key: string, value: string | null) {
+  if (value === null) (await db.prepare("DELETE FROM settings WHERE key = ?").run(key));
+  else (await db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value));
 }

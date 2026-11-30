@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, FolderOpen, HardDrive, PenTool, Plus, RotateCcw, ShieldCheck, Trash2, Upload, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FolderOpen, HardDrive, PenTool, Plus, RotateCcw, ShieldCheck, Trash2, Upload, X, Download } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { formatDocNumber, financialYear } from "../../shared/billing";
 import type { SavedSignatureInfo } from "../../shared/types";
@@ -453,164 +453,104 @@ function Users() {
   );
 }
 
-type BStatus = { lastBackupAt: string | null; lastError: string | null; schedule: string; encrypt: boolean; passphraseSet: boolean; osProtectedSecrets: boolean; sameDriveOnly: boolean; destinations: { path: string; isDefault: boolean; writable: boolean }[]; dbFile: string; log: { id: number; at: string; kind: string; destination: string; ok: number; message: string | null; size: number }[] };
-type BFile = { file: string; name: string; destination: string; size: number; createdAt: string; encrypted: boolean; kind: string };
+type Snapshot = { id: number; at: string; kind: string; size: number };
+type BStatus = { lastBackupAt: string | null; lastError: string | null; keep: number; snapshots: Snapshot[] };
+
+function saveJsonFile(name: string, data: unknown) {
+  const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
 
 function Backups() {
   const toast = useToast();
   const { data: st, reload } = useLoad(() => get<BStatus>("/backups/status"), []);
-  const { data: files, reload: reloadFiles } = useLoad(() => get<BFile[]>("/backups"), []);
-  const { data: settings, reload: reloadSettings } = useLoad(() => get<Settings>("/settings"), []);
-  const [busy, setBusy] = useState(false);
-  const [pp, setPp] = useState<{ passphrase: string; confirm: string; adminPassword: string } | null>(null);
-  const [restore, setRestore] = useState<{ file: string; passphrase: string; adminPassword: string; verified?: string } | null>(null);
+  const [busy, setBusy] = useState<"now" | "download" | null>(null);
+  const [restore, setRestore] = useState<{ label: string; snapshotId?: number; data?: unknown; adminPassword: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [newDest, setNewDest] = useState("");
-  const refreshAll = () => (reload(), reloadFiles(), reloadSettings());
 
-  async function saveBackupSettings(patch: Partial<Settings["backup"]>) {
-    if (!settings) return;
+  async function backupNow() {
+    setBusy("now");
     try {
-      await put("/settings", { ...settings, backup: { ...settings.backup, ...patch } });
-      refreshAll();
-      toast("Backup settings saved");
+      await post("/backups");
+      toast("Backup snapshot saved");
+    } catch (e) { toast((e as Error).message, "error"); } finally { setBusy(null); reload(); }
+  }
+  async function download(path: string, name: string) {
+    setBusy("download");
+    try {
+      saveJsonFile(name, await get(path));
+      toast("Backup file downloaded — keep it somewhere safe (e.g. Google Drive)");
+    } catch (e) { toast((e as Error).message, "error"); } finally { setBusy(null); }
+  }
+  async function pickFile(f: File | undefined) {
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      if (data?.app !== "namma-physio-billing") throw new Error("This is not a Namma Physio billing backup file");
+      setRestore({ label: `${f.name} · saved ${fmtDateTime(data.exportedAt)}`, data, adminPassword: "" });
     } catch (e) { toast((e as Error).message, "error"); }
   }
-  async function backupNow() {
-    setBusy(true);
-    try {
-      const r = await post<{ results: { destination: string; ok: boolean; message?: string }[] }>("/backups");
-      const failed = r.results.filter((x) => !x.ok);
-      toast(failed.length ? `Backup saved, but failed for: ${failed.map((f) => f.destination).join(", ")}` : `Backup saved to ${r.results.length} location(s)`, failed.length ? "error" : "ok");
-    } catch (e) { toast((e as Error).message, "error"); } finally { setBusy(false); refreshAll(); }
-  }
-  async function verify(file: string, passphrase?: string) {
-    type V = { ok: boolean; error?: string; patients?: number; invoices?: number; payments?: number };
-    const r: V = await post<V>("/backups/verify", { file, passphrase }).catch((e): V => ({ ok: false, error: (e as Error).message }));
-    return r.ok ? `Verified ✓ — ${r.patients} patients, ${r.invoices} invoices, ${r.payments} payments` : `Failed: ${r.error}`;
-  }
-  async function uploadFile(f: File | undefined) {
-    if (!f) return;
-    const res = await fetch(`/api/backups/upload?name=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: f });
-    const j = await res.json();
-    if (!res.ok) return toast(j.error, "error");
-    setRestore({ file: j.file, passphrase: "", adminPassword: "" });
-  }
 
-  if (!st || !settings) return <p className="text-muted">Loading…</p>;
-  const lastOk = st.lastBackupAt ? (Date.now() - new Date(st.lastBackupAt).getTime()) / 3600_000 : null;
-  const healthy = lastOk !== null && lastOk < 26 && !st.lastError && !st.sameDriveOnly;
+  if (!st) return <p className="text-muted">Loading…</p>;
+  const hours = st.lastBackupAt ? (Date.now() - new Date(st.lastBackupAt).getTime()) / 3600_000 : null;
+  const healthy = hours !== null && hours < 26 && !st.lastError;
+  const today = new Date().toISOString().slice(0, 10);
 
   return (
     <div className="space-y-6">
       <div className={`card flex flex-wrap items-center gap-4 p-5 ${healthy ? "" : "ring-2 ring-amber-300"}`}>
         {healthy ? <CheckCircle2 className="h-8 w-8 text-teal-600" /> : <AlertTriangle className="h-8 w-8 text-amber-600" />}
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
           <p className="font-semibold text-navy-900">{st.lastBackupAt ? `Last backup ${fmtDateTime(st.lastBackupAt)}` : "No backup has been made yet"}</p>
-          <p className="text-sm text-muted">
-            {st.lastError ? `Last scheduled backup failed: ${st.lastError}` : st.sameDriveOnly ? "Backups are only on this laptop's drive. Add an external drive or USB folder below." : `Schedule: ${settings.backup.schedule === "off" ? "off" : settings.backup.schedule === "daily" ? `daily at ${settings.backup.dailyTime}` : settings.backup.schedule.replace("every", "every ")}`}
-          </p>
+          <p className="text-sm text-muted">{st.lastError ? `Last backup failed: ${st.lastError}` : `A backup is saved automatically every day. The last ${st.keep} are kept.`}</p>
         </div>
-        <Button loading={busy} onClick={backupNow} disabled={settings.backup.encrypt && !st.passphraseSet}><HardDrive className="h-4 w-4" /> Back up now</Button>
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          <Button loading={busy === "now"} onClick={backupNow}><HardDrive className="h-4 w-4" /> Back up now</Button>
+          <Button variant="secondary" loading={busy === "download"} onClick={() => download("/backups/download", `namma-physio-billing-backup-${today}.json`)}><Download className="h-4 w-4" /> Download backup file</Button>
+        </div>
       </div>
 
-      <Section title="Encryption" desc="Encrypted backups can only be restored with your backup passphrase. Store it somewhere safe and separate from the laptop — without it, encrypted backups cannot be recovered.">
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-teal-600" checked={settings.backup.encrypt} onChange={(e) => saveBackupSettings({ encrypt: e.target.checked })} /> Encrypt backups (AES-256)</label>
-        {settings.backup.encrypt && (
-          <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-            <span className={st.passphraseSet ? "text-teal-700" : "font-semibold text-amber-700"}>{st.passphraseSet ? "Passphrase is set." : "No passphrase set — backups cannot run."}</span>
-            <Button size="sm" variant="secondary" onClick={() => setPp({ passphrase: "", confirm: "", adminPassword: "" })}>{st.passphraseSet ? "Change passphrase" : "Set passphrase"}</Button>
-            {!st.osProtectedSecrets && <span className="text-xs text-muted">(Development mode: the passphrase is not protected by Windows.)</span>}
-          </div>
-        )}
+      <Section title="Keep a copy outside the app" desc="Once a week, tap “Download backup file” and save it to Google Drive or your laptop. If anything ever happens to the online service, your records can be restored from that file.">
+        <p className="text-xs text-muted">The file contains all patients, bills and payments. Treat it like a confidential patient record.</p>
       </Section>
 
-      <Section title="Schedule & destinations">
-        <div className="grid gap-4 md:grid-cols-3">
-          <Field label="Automatic backups"><select className="input" value={settings.backup.schedule} onChange={(e) => saveBackupSettings({ schedule: e.target.value as Settings["backup"]["schedule"] })}><option value="off">Off</option><option value="daily">Daily</option><option value="every12h">Every 12 hours</option><option value="every6h">Every 6 hours</option></select></Field>
-          {settings.backup.schedule === "daily" && <Field label="Time"><input className="input" type="time" value={settings.backup.dailyTime} onChange={(e) => saveBackupSettings({ dailyTime: e.target.value })} /></Field>}
-          <Field label="Keep last"><select className="input" value={settings.backup.keep} onChange={(e) => saveBackupSettings({ keep: Number(e.target.value) })}>{[7, 14, 30, 60, 90, 180, 365].map((n) => <option key={n} value={n}>{n} backups per location</option>)}</select></Field>
-        </div>
-        <p className="mt-2 text-xs text-muted">Scheduled backups run while the app is open.</p>
-        <ul className="mt-5 space-y-2">
-          {st.destinations.map((d) => (
-            <li key={d.path} className="flex items-center gap-3 rounded-xl border border-line p-3 text-sm">
-              <HardDrive className={`h-4 w-4 ${d.writable ? "text-teal-600" : "text-rose-600"}`} />
-              <span className="flex-1 truncate font-mono text-xs">{d.path}</span>
-              <span className="text-xs text-muted">{d.isDefault ? "This laptop" : d.writable ? "Connected" : "Not reachable — is the drive plugged in?"}</span>
-              {!d.isDefault && <Button size="sm" variant="ghost" onClick={() => saveBackupSettings({ destinations: settings.backup.destinations.filter((x) => x !== d.path) })}>Remove</Button>}
-            </li>
-          ))}
-        </ul>
-        {settings.backup.destinations.length < 4 && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {window.desktop ? (
-              <Button variant="secondary" onClick={async () => { const p = await window.desktop!.chooseFolder(); if (p) saveBackupSettings({ destinations: [...settings.backup.destinations, p] }); }}><FolderOpen className="h-4 w-4" /> Add external drive / folder</Button>
-            ) : (
-              <>
-                <input className="input max-w-md font-mono text-xs" placeholder="Full folder path, e.g. E:\NammaPhysioBackups" value={newDest} onChange={(e) => setNewDest(e.target.value)} />
-                <Button variant="secondary" onClick={() => newDest && (saveBackupSettings({ destinations: [...settings.backup.destinations, newDest] }), setNewDest(""))}>Add folder</Button>
-              </>
-            )}
-          </div>
-        )}
+      <Section title="Saved backups" desc="Restoring replaces all current data with the backup. A safety backup of the current data is taken first, and everyone is signed out.">
+        <label className="inline-flex cursor-pointer"><span className="inline-flex h-11 items-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-semibold"><Upload className="h-4 w-4" /> Restore from a downloaded file…</span><input type="file" accept=".json,application/json" className="sr-only" onChange={(e) => pickFile(e.target.files?.[0])} /></label>
+        {st.snapshots.length ? (
+          <ul className="mt-4 divide-y divide-line/70 rounded-xl border border-line">
+            {st.snapshots.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-navy-900">{fmtDateTime(s.at)}</p>
+                  <p className="text-xs text-muted capitalize">{s.kind.replace("-", " ")} · {(s.size / 1024).toFixed(0)} KB</p>
+                </div>
+                <Button size="sm" variant="ghost" onClick={() => download(`/backups/snapshots/${s.id}/download`, `namma-physio-billing-snapshot-${s.id}.json`)}><Download className="h-4 w-4" /> Download</Button>
+                <Button size="sm" variant="ghost" onClick={() => setRestore({ label: `Backup of ${fmtDateTime(s.at)}`, snapshotId: s.id, adminPassword: "" })}><RotateCcw className="h-4 w-4" /> Restore…</Button>
+              </li>
+            ))}
+          </ul>
+        ) : <Empty title="No backups yet" />}
       </Section>
-
-      <Section title="Restore" desc="Restoring replaces all current data with the backup. A safety backup of the current data is taken first.">
-        <div className="flex flex-wrap gap-2">
-          {window.desktop && <Button variant="secondary" onClick={async () => { const f = await window.desktop!.chooseBackupFile(); if (f) setRestore({ file: f, passphrase: "", adminPassword: "" }); }}><FolderOpen className="h-4 w-4" /> Choose backup file…</Button>}
-          {!window.desktop && <label className="cursor-pointer"><span className="inline-flex h-11 items-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-semibold"><Upload className="h-4 w-4" /> Upload backup file…</span><input type="file" accept=".npcbak" className="sr-only" onChange={(e) => uploadFile(e.target.files?.[0])} /></label>}
-        </div>
-        {files && files.length > 0 ? (
-          <table className="table mt-4">
-            <thead><tr><th>Created</th><th>Type</th><th>Location</th><th className="text-right">Size</th><th /></tr></thead>
-            <tbody>{files.slice(0, 30).map((f) => (
-              <tr key={f.file}>
-                <td>{fmtDateTime(f.createdAt)}</td><td className="capitalize">{f.kind}{f.encrypted && " · 🔒"}</td><td className="max-w-[260px] truncate font-mono text-xs" title={f.destination}>{f.destination}</td><td className="num text-right">{(f.size / 1024).toFixed(0)} KB</td>
-                <td className="text-right"><Button size="sm" variant="ghost" onClick={() => setRestore({ file: f.file, passphrase: "", adminPassword: "" })}><RotateCcw className="h-4 w-4" /> Restore…</Button></td>
-              </tr>
-            ))}</tbody>
-          </table>
-        ) : <Empty title="No backups found" />}
-      </Section>
-
-      <Section title="Recent backup activity">
-        <table className="table"><tbody>{st.log.map((l) => (
-          <tr key={l.id}><td>{fmtDateTime(l.at)}</td><td className="capitalize">{l.kind}</td><td className="max-w-[300px] truncate font-mono text-xs">{l.destination}</td><td>{l.ok ? <span className="text-teal-700">OK</span> : <span className="text-rose-700">Failed: {l.message}</span>}</td></tr>
-        ))}</tbody></table>
-      </Section>
-
-      <Modal open={!!pp} onClose={() => (setPp(null), setErr(null))} title="Backup passphrase">
-        {pp && (
-          <div className="space-y-4">
-            <p className="text-sm text-muted">At least 12 characters. Write it down and keep it somewhere safe.</p>
-            <Field label="Passphrase"><input className="input" type="password" autoComplete="new-password" value={pp.passphrase} onChange={(e) => setPp({ ...pp, passphrase: e.target.value })} /></Field>
-            <Field label="Confirm passphrase"><input className="input" type="password" autoComplete="new-password" value={pp.confirm} onChange={(e) => setPp({ ...pp, confirm: e.target.value })} /></Field>
-            <Field label="Your account password"><input className="input" type="password" autoComplete="current-password" value={pp.adminPassword} onChange={(e) => setPp({ ...pp, adminPassword: e.target.value })} /></Field>
-            <ErrorNote error={err} />
-            <Button onClick={async () => {
-              if (pp.passphrase !== pp.confirm) return setErr("Passphrases do not match");
-              try { await post("/backups/passphrase", { passphrase: pp.passphrase, adminPassword: pp.adminPassword }); setPp(null); setErr(null); refreshAll(); toast("Backup passphrase saved"); } catch (e) { setErr((e as Error).message); }
-            }}>Save passphrase</Button>
-          </div>
-        )}
-      </Modal>
 
       <Modal open={!!restore} onClose={() => (setRestore(null), setErr(null))} title="Restore backup">
         {restore && (
           <div className="space-y-4 text-sm">
-            <p className="break-all rounded-xl bg-cream p-3 font-mono text-xs">{restore.file}</p>
-            <Field label="Backup passphrase (if encrypted)"><input className="input" type="password" value={restore.passphrase} onChange={(e) => setRestore({ ...restore, passphrase: e.target.value, verified: undefined })} /></Field>
-            <Button variant="secondary" onClick={async () => setRestore({ ...restore, verified: await verify(restore.file, restore.passphrase) })}>Verify backup</Button>
-            {restore.verified && <p className={restore.verified.startsWith("Verified") ? "text-teal-700" : "text-rose-700"}>{restore.verified}</p>}
-            <p className="rounded-xl bg-amber-50 p-3 text-amber-900">All current data will be replaced. Anyone else signed in will need to sign in again.</p>
+            <p className="break-all rounded-xl bg-cream p-3 text-xs">{restore.label}</p>
+            <p className="rounded-xl bg-amber-50 p-3 text-amber-900">All current data will be replaced by this backup. A safety backup is saved first. Everyone will need to sign in again.</p>
             <Field label="Your account password"><input className="input" type="password" autoComplete="current-password" value={restore.adminPassword} onChange={(e) => setRestore({ ...restore, adminPassword: e.target.value })} /></Field>
             <ErrorNote error={err} />
-            <Button variant="danger" disabled={!restore.verified?.startsWith("Verified") || !restore.adminPassword} onClick={async () => {
+            <Button variant="danger" disabled={!restore.adminPassword} onClick={async () => {
               try {
-                await post("/backups/restore", { file: restore.file, passphrase: restore.passphrase || undefined, adminPassword: restore.adminPassword });
-                toast("Backup restored");
-                setTimeout(() => window.location.reload(), 800);
+                await post("/backups/restore", { snapshotId: restore.snapshotId, data: restore.data, adminPassword: restore.adminPassword });
+                toast("Backup restored. Please sign in again.");
+                setTimeout(() => window.location.reload(), 900);
               } catch (e) { setErr((e as Error).message); }
             }}>Restore this backup</Button>
           </div>

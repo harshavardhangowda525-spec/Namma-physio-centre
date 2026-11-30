@@ -5,10 +5,11 @@ import path from "node:path";
 import { ZodError } from "zod";
 import { BillingError } from "../shared/billing";
 import { requireAuth, sessionMiddleware } from "./auth";
-import { startScheduler } from "./backup";
-import { plainSecretStore, type Ctx, type SecretStore } from "./context";
+import { createSnapshot, isDue, startScheduler } from "./backup";
+import { aesSecretStore, plainSecretStore, type Ctx, type SecretStore } from "./context";
 import { openDatabase } from "./db";
-import { startInquirySync } from "./inquiry-sync";
+import { getSyncToken, startInquirySync, syncInquiriesNow } from "./inquiry-sync";
+import { getKV } from "./settings";
 import { adminRoutes, authRoutes } from "./routes/admin";
 import { coreRoutes, HttpError } from "./routes/core";
 import { detailedBillAndSignatureRoutes } from "./routes/detailed-bills";
@@ -28,30 +29,35 @@ export type ServerOptions = {
   log?: (msg: string) => void;
 };
 
-export function createContext(dataDir: string, secretStore: SecretStore = plainSecretStore): Ctx {
-  const dbFile = path.join(dataDir, "namma-physio.db");
-  const ctx: Ctx = {
-    db: openDatabase(dbFile),
-    dbFile,
-    dataDir,
-    secretStore,
-    reopen() {
-      ctx.db = openDatabase(dbFile);
-    },
-  };
-  return ctx;
+export async function createContext(dataDir: string | null, secretStore: SecretStore = plainSecretStore): Promise<Ctx> {
+  return { db: await openDatabase(dataDir), dataDir, secretStore };
 }
 
-export function createApp(ctx: Ctx, opts: { staticDir?: string | null; allowedPorts: () => number[] }) {
+/** Online deployment (Vercel): origins that may use the app, from NPB_PUBLIC_ORIGIN (comma-separated). */
+function onlineOrigins(): string[] {
+  return (process.env.NPB_PUBLIC_ORIGIN ?? "")
+    .split(",")
+    .map((s) => s.trim().replace(/\/$/, ""))
+    .filter(Boolean);
+}
+
+export function createApp(ctx: Ctx, opts: { staticDir?: string | null; allowedPorts: () => number[]; online?: boolean }) {
   const app = express();
   app.disable("x-powered-by");
   app.set("etag", false);
+  const online = !!opts.online;
+  const origins = online ? onlineOrigins() : [];
+  const hostOk = (host: string) =>
+    online ? origins.some((o) => new URL(o).host === host) : opts.allowedPorts().some((p) => host === `127.0.0.1:${p}` || host === `localhost:${p}`);
+  const originOk = (origin: string) =>
+    online ? origins.includes(origin) : opts.allowedPorts().some((p) => origin === `http://127.0.0.1:${p}` || origin === `http://localhost:${p}`);
 
-  // 1) Only accept requests addressed to the loopback interface (blocks DNS-rebinding).
+  // 1) Only accept requests addressed to our own host (blocks DNS-rebinding / foreign hosts).
   app.use((req, res, next) => {
-    const host = (req.headers.host ?? "").toLowerCase();
-    const ok = opts.allowedPorts().some((p) => host === `127.0.0.1:${p}` || host === `localhost:${p}`);
-    if (!ok) return void res.status(421).send("Misdirected request");
+    // The daily job is authenticated by CRON_SECRET and may arrive on Vercel's internal host.
+    if (online && req.path === "/api/cron/daily") return next();
+    const host = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "").toLowerCase();
+    if (!hostOk(host)) return void res.status(421).send("Misdirected request");
     next();
   });
 
@@ -62,6 +68,7 @@ export function createApp(ctx: Ctx, opts: { staticDir?: string | null; allowedPo
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
     res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+    if (online) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     res.setHeader(
       "Content-Security-Policy",
       "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -79,14 +86,22 @@ export function createApp(ctx: Ctx, opts: { staticDir?: string | null; allowedPo
     if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
     const origin = req.headers.origin;
     if (origin) {
-      const ok = opts.allowedPorts().some((p) => origin === `http://127.0.0.1:${p}` || origin === `http://localhost:${p}`);
-      if (!ok) return void res.status(403).json({ error: "Cross-origin request blocked" });
+      if (!originOk(origin)) return void res.status(403).json({ error: "Cross-origin request blocked" });
     } else if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") {
       return void res.status(403).json({ error: "Cross-site request blocked" });
     }
     next();
   });
-  api.use(express.json({ limit: "2mb" }));
+  // Daily job (Vercel Cron sends "Authorization: Bearer $CRON_SECRET"): backup snapshot + website booking sync.
+  api.get("/cron/daily", async (req, res) => {
+    const secret = process.env.CRON_SECRET;
+    if (!secret || req.headers.authorization !== `Bearer ${secret}`) return void res.status(401).json({ error: "Unauthorized" });
+    const out: Record<string, unknown> = {};
+    if (isDue(await getKV(ctx.db, "last_backup_at"))) out.backup = await createSnapshot(ctx, "scheduled");
+    if (await getSyncToken(ctx)) out.inquiries = await syncInquiriesNow(ctx).catch((e: Error) => ({ error: e.message }));
+    res.json({ ok: true, ...out });
+  });
+  api.use((req, res, next) => (req.path === "/backups/restore" ? next() : express.json({ limit: "2mb" })(req, res, next)));
   api.use(inquiryWebhookRoutes(ctx));
   api.use(sessionMiddleware(ctx));
   api.use(authRoutes(ctx));
@@ -124,7 +139,7 @@ export function createApp(ctx: Ctx, opts: { staticDir?: string | null; allowedPo
 
 /** Starts the local server bound to 127.0.0.1 ONLY. Never 0.0.0.0. */
 export async function startServer(opts: ServerOptions) {
-  const ctx = createContext(opts.dataDir, opts.secretStore);
+  const ctx = await createContext(opts.dataDir, opts.secretStore);
   const ports: number[] = [];
   const app = createApp(ctx, { staticDir: opts.staticDir, allowedPorts: () => ports });
   const server = await new Promise<import("node:http").Server>((resolve, reject) => {
@@ -145,7 +160,28 @@ export async function startServer(opts: ServerOptions) {
       stopScheduler();
       stopInquirySync();
       await new Promise((r) => server.close(r));
-      ctx.db.close();
+      await ctx.db.close();
     },
   };
+}
+
+let onlineApp: Promise<express.Express> | null = null;
+
+/**
+ * The online app used by the Vercel function (api/index.ts). Requires DATABASE_URL (Neon),
+ * NPB_PUBLIC_ORIGIN (e.g. https://namma-physio-billing.vercel.app) and NPB_SECRET_KEY.
+ */
+export function getOnlineApp(): Promise<express.Express> {
+  onlineApp ??= (async () => {
+    if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not set");
+    if (!onlineOrigins().length) throw new Error("NPB_PUBLIC_ORIGIN is not set");
+    const key = process.env.NPB_SECRET_KEY;
+    if (!key) throw new Error("NPB_SECRET_KEY is not set");
+    const ctx = await createContext(null, aesSecretStore(key));
+    return createApp(ctx, { staticDir: null, allowedPorts: () => [], online: true });
+  })().catch((e) => {
+    onlineApp = null;
+    throw e;
+  });
+  return onlineApp;
 }

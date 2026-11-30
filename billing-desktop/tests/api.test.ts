@@ -4,11 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startServer } from "../server/app";
-import { decodeBackup, encodeBackup, isDue } from "../server/backup";
+import { isDue, validateBackup } from "../server/backup";
 
 let srv: Awaited<ReturnType<typeof startServer>>;
 let dir: string;
-let extDir: string;
 
 function client() {
   let cookie = "";
@@ -30,15 +29,19 @@ const reception = client();
 const physio = client();
 const ADMIN_PW = "Clinic-admin-2026";
 
+/** A restore clears sessions; sign the test users back in. */
+async function signInAgain() {
+  await admin("POST", "/auth/login", { username: "sunil", password: ADMIN_PW });
+  await reception("POST", "/auth/login", { username: "front", password: "Front-desk-2026" });
+}
+
 beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "npb-test-"));
-  extDir = fs.mkdtempSync(path.join(os.tmpdir(), "npb-ext-"));
   srv = await startServer({ dataDir: dir, port: 0, scheduler: false });
 });
 afterAll(async () => {
   await srv.close();
   fs.rmSync(dir, { recursive: true, force: true });
-  fs.rmSync(extDir, { recursive: true, force: true });
 });
 
 describe("network hardening", () => {
@@ -201,54 +204,49 @@ describe("appointments", () => {
 });
 
 describe("backups", () => {
-  it("round-trips encode/decode and detects tampering", () => {
-    const data = Buffer.from("SQLite format 3\0 pretend database");
-    const enc = encodeBackup(data, { kind: "manual", schemaVersion: 1, passphrase: "correct horse battery" });
-    expect(decodeBackup(enc, "correct horse battery").dbBytes.equals(data)).toBe(true);
-    expect(() => decodeBackup(enc, "wrong passphrase!!")).toThrow(/passphrase/);
-    const tampered = Buffer.from(enc);
-    tampered[tampered.length - 3] ^= 0xff;
-    expect(() => decodeBackup(tampered, "correct horse battery")).toThrow();
+  it("rejects files that are not billing backups", () => {
+    expect(() => validateBackup({ hello: "world" })).toThrow(/not a Namma Physio/);
+    expect(() => validateBackup({ app: "namma-physio-billing", format: 1, tables: { settings: [], users: [], patients: [], invoices: [] } })).toThrow(/no user accounts/);
   });
 
-  it("schedules daily backups once per day after the set time", () => {
+  it("is due once a day", () => {
     const now = new Date(2026, 10, 21, 20, 30);
-    expect(isDue("daily", "20:00", null, now)).toBe(true);
-    expect(isDue("daily", "20:00", new Date(2026, 10, 21, 20, 5).toISOString(), now)).toBe(false);
-    expect(isDue("daily", "21:00", null, now)).toBe(false);
-    expect(isDue("off", "20:00", null, now)).toBe(false);
+    expect(isDue(null, now)).toBe(true);
+    expect(isDue(new Date(2026, 10, 21, 8, 0).toISOString(), now)).toBe(false);
+    expect(isDue(new Date(2026, 10, 20, 8, 0).toISOString(), now)).toBe(true);
   });
 
-  it("refuses encrypted backups until a passphrase is set, then backs up to every destination", async () => {
-    expect((await admin("POST", "/backups")).status).toBe(400);
-    expect((await admin("POST", "/backups/passphrase", { passphrase: "a-long-backup-passphrase", adminPassword: "wrong" })).status).toBe(403);
-    expect((await admin("POST", "/backups/passphrase", { passphrase: "a-long-backup-passphrase", adminPassword: ADMIN_PW })).status).toBe(200);
-    const s = (await admin("GET", "/settings")).body;
-    s.backup.destinations = [extDir];
-    await admin("PUT", "/settings", s);
+  let snapshotId = 0;
+  it("downloads a full backup and stores snapshots (admin only)", async () => {
+    expect((await reception("GET", "/backups/download")).status).toBe(403);
+    const dl = await admin("GET", "/backups/download");
+    expect(dl.status).toBe(200);
+    expect(dl.body.app).toBe("namma-physio-billing");
+    expect(dl.body.tables.patients).toHaveLength(1);
     const r = await admin("POST", "/backups");
     expect(r.status).toBe(201);
-    expect(r.body.results).toHaveLength(2);
-    expect(r.body.results.every((x: { ok: boolean }) => x.ok)).toBe(true);
-    expect(fs.readdirSync(extDir).some((f) => f.endsWith(".npcbak"))).toBe(true);
+    snapshotId = r.body.id;
+    const st = (await admin("GET", "/backups/status")).body;
+    expect(st.snapshots[0].id).toBe(snapshotId);
+    expect(st.lastBackupAt).toBeTruthy();
   });
 
-  it("verifies and restores a backup after a safety backup", async () => {
-    const list = (await admin("GET", "/backups")).body;
-    const file = list.find((b: { destination: string }) => b.destination === extDir).file;
-    const v = await admin("POST", "/backups/verify", { file, passphrase: "a-long-backup-passphrase" });
-    expect(v.body.ok).toBe(true);
-    expect(v.body.patients).toBe(1);
-    expect((await admin("POST", "/backups/verify", { file, passphrase: "nope-nope-nope" })).body.ok).toBe(false);
-
-    // Change data after the backup, then restore and confirm it is gone.
+  it("restores a snapshot after taking a safety snapshot", async () => {
     await admin("POST", "/patients", { name: "Created After Backup" });
     expect((await admin("GET", "/patients")).body.total).toBe(2);
-    expect((await reception("POST", "/backups/restore", { file, passphrase: "a-long-backup-passphrase", adminPassword: ADMIN_PW })).status).toBe(403);
-    const r = await admin("POST", "/backups/restore", { file, passphrase: "a-long-backup-passphrase", adminPassword: ADMIN_PW });
+    expect((await reception("POST", "/backups/restore", { snapshotId, adminPassword: ADMIN_PW })).status).toBe(403);
+    expect((await admin("POST", "/backups/restore", { snapshotId, adminPassword: "wrong-password-1" })).status).toBe(403);
+    const r = await admin("POST", "/backups/restore", { snapshotId, adminPassword: ADMIN_PW });
     expect(r.status).toBe(200);
-    expect(r.body.safetyBackup).toMatch(/pre-restore/);
+    expect(r.body.safetySnapshotId).toBeGreaterThan(snapshotId);
+    // Restoring signs everyone out (sessions are not part of a backup); sign back in.
+    await signInAgain();
     expect((await admin("GET", "/patients")).body.total).toBe(1);
+    // New records keep working after a restore (id sequences moved forward)
+    expect((await admin("POST", "/patients", { name: "After Restore" })).status).toBe(201);
+    const p = (await admin("GET", "/patients")).body;
+    expect(p.total).toBe(2);
+    await admin("DELETE", `/patients/${p.items.find((x: { name: string }) => x.name === "After Restore").id}`, { reason: "Test cleanup only" });
   });
 });
 

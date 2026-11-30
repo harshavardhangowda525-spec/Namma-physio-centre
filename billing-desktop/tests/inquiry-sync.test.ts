@@ -212,7 +212,7 @@ describe("website appointment inquiry synchronization", () => {
     expect(JSON.stringify(connected.body)).not.toContain("npc_sync_");
 
     // Token in SQLite KV is encoded via secretStore rather than raw token string
-    const rawKv = getKV(billingSrv.ctx.db, "inquiry_sync_token");
+    const rawKv = await getKV(billingSrv.ctx.db, "inquiry_sync_token");
     expect(rawKv).toBeTruthy();
     expect(rawKv!.startsWith("npc_sync_")).toBe(false);
 

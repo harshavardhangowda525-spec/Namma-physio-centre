@@ -48,24 +48,24 @@ function parseId(req: Request, param = "id"): number {
   return n;
 }
 
-export function allocateNextDetailedBillNo(db: DB, date: string, previewOnly = false): string {
-  const s = getSettings(db);
+export async function allocateNextDetailedBillNo(db: DB, date: string, previewOnly = false): Promise<string> {
+  const s = (await getSettings(db));
   const fy = s.invoice.resetEachFinancialYear ? financialYear(date) : null;
   const prefix = s.invoice.detailedBillPrefix || "NPC-DB";
   const key = `seq:detailed_bill:${fy ?? "all"}`;
 
   if (previewOnly) {
-    let seq = Number((db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined)?.value ?? "0") + 1;
+    let seq = Number(((await db.prepare("SELECT value FROM settings WHERE key = ?").get(key)) as { value: string } | undefined)?.value ?? "0") + 1;
     for (;;) {
       const candidate = formatDocNumber(prefix, fy, seq, s.invoice.padding);
-      if (!db.prepare("SELECT 1 FROM detailed_bills WHERE bill_no = ?").get(candidate)) return candidate;
+      if (!(await db.prepare("SELECT 1 FROM detailed_bills WHERE bill_no = ?").get(candidate))) return candidate;
       seq++;
     }
   }
 
   for (;;) {
-    const candidate = formatDocNumber(prefix, fy, nextSeq(db, key), s.invoice.padding);
-    if (!db.prepare("SELECT 1 FROM detailed_bills WHERE bill_no = ?").get(candidate)) return candidate;
+    const candidate = formatDocNumber(prefix, fy, (await nextSeq(db, key)), s.invoice.padding);
+    if (!(await db.prepare("SELECT 1 FROM detailed_bills WHERE bill_no = ?").get(candidate))) return candidate;
   }
 }
 
@@ -92,14 +92,14 @@ function mapSignatureRow(ctx: Ctx, r: Record<string, unknown>): DocumentSignatur
   };
 }
 
-export function getLatestDocumentSignature(
+export async function getLatestDocumentSignature(
   ctx: Ctx,
   docType: SignableDocumentType,
   docId: number,
-): DocumentSignatureRecord | null {
-  const row = ctx.db
+): Promise<DocumentSignatureRecord | null> {
+  const row = (await ctx.db
     .prepare("SELECT * FROM document_signatures WHERE doc_type = ? AND doc_id = ? ORDER BY doc_version DESC, id DESC LIMIT 1")
-    .get(docType, docId) as Record<string, unknown> | undefined;
+    .get(docType, docId)) as Record<string, unknown> | undefined;
   return row ? mapSignatureRow(ctx, row) : null;
 }
 
@@ -132,20 +132,20 @@ function mapBillSummary(r: Record<string, unknown>): DetailedBillSummary {
   };
 }
 
-function loadDetailedBillFull(ctx: Ctx, billId: number): DetailedBillFull | null {
-  const row = ctx.db
+async function loadDetailedBillFull(ctx: Ctx, billId: number): Promise<DetailedBillFull | null> {
+  const row = (await ctx.db
     .prepare(
       `SELECT b.*, p.patient_code, p.phone AS patient_phone
        FROM detailed_bills b JOIN patients p ON p.id = b.patient_id
        WHERE b.id = ?`,
     )
-    .get(billId) as Record<string, unknown> | undefined;
+    .get(billId)) as Record<string, unknown> | undefined;
   if (!row) return null;
 
   const sessions = (
-    ctx.db
+    (await ctx.db
       .prepare("SELECT * FROM detailed_bill_sessions WHERE detailed_bill_id = ? ORDER BY sl_no ASC")
-      .all(billId) as Record<string, unknown>[]
+      .all(billId)) as Record<string, unknown>[]
   ).map((s) => ({
     id: Number(s.id),
     slNo: Number(s.sl_no),
@@ -156,7 +156,7 @@ function loadDetailedBillFull(ctx: Ctx, billId: number): DetailedBillFull | null
     sourceAppointmentId: s.source_appointment_id != null ? Number(s.source_appointment_id) : null,
   }));
 
-  const sig = getLatestDocumentSignature(ctx, "detailed_bill", billId);
+  const sig = (await getLatestDocumentSignature(ctx, "detailed_bill", billId));
 
   return {
     ...mapBillSummary(row),
@@ -170,11 +170,11 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
 
   /* ======================= ELECTRONIC SIGNATURES ======================= */
 
-  r.get("/signatures/me", requirePerm("signatures.manage"), (req, res) => {
-    const s = getSettings(ctx.db);
-    const row = ctx.db
+  r.get("/signatures/me", requirePerm("signatures.manage"), async (req, res) => {
+    const s = (await getSettings(ctx.db));
+    const row = (await ctx.db
       .prepare("SELECT * FROM saved_signatures WHERE user_id = ?")
-      .get(req.user!.id) as Record<string, unknown> | undefined;
+      .get(req.user!.id)) as Record<string, unknown> | undefined;
     if (!row) {
       res.json({
         hasSaved: false,
@@ -191,7 +191,7 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
     } catch {
       imageDataUrl = null;
     }
-    audit(ctx.db, req.user!, "signature.view_saved", "signature", Number(row.id));
+    (await audit(ctx.db, req.user!, "signature.view_saved", "signature", Number(row.id)));
     res.json({
       hasSaved: Boolean(imageDataUrl),
       signerName: String(row.signer_name),
@@ -207,12 +207,12 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
     signerQualification: z.string().trim().max(160).optional().default(""),
   });
 
-  r.put("/signatures/me", requirePerm("signatures.manage"), (req, res) => {
+  r.put("/signatures/me", requirePerm("signatures.manage"), async (req, res) => {
     const d = saveSigSchema.parse(req.body);
     const cleanPng = validateSignaturePng(d.imageDataUrl);
     const cipher = ctx.secretStore.encrypt(cleanPng);
     const now = nowIso();
-    ctx.db
+    (await ctx.db
       .prepare(
         `INSERT INTO saved_signatures (user_id, signer_name, signer_qualification, image_cipher, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)
@@ -222,23 +222,23 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
            image_cipher = excluded.image_cipher,
            updated_at = excluded.updated_at`,
       )
-      .run(req.user!.id, d.signerName, d.signerQualification, cipher, now, now);
-    audit(ctx.db, req.user!, "signature.save", "signature", req.user!.id, { signerName: d.signerName });
+      .run(req.user!.id, d.signerName, d.signerQualification, cipher, now, now));
+    (await audit(ctx.db, req.user!, "signature.save", "signature", req.user!.id, { signerName: d.signerName }));
     res.json({ ok: true, updatedAt: now });
   });
 
-  r.delete("/signatures/me", requirePerm("signatures.manage"), (req, res) => {
-    ctx.db.prepare("DELETE FROM saved_signatures WHERE user_id = ?").run(req.user!.id);
-    audit(ctx.db, req.user!, "signature.delete", "signature", req.user!.id);
+  r.delete("/signatures/me", requirePerm("signatures.manage"), async (req, res) => {
+    (await ctx.db.prepare("DELETE FROM saved_signatures WHERE user_id = ?").run(req.user!.id));
+    (await audit(ctx.db, req.user!, "signature.delete", "signature", req.user!.id));
     res.json({ ok: true });
   });
 
   const docTypeSchema = z.enum(["invoice", "receipt", "detailed_bill", "session_statement"]);
 
-  r.get("/documents/:docType/:docId/signature", requirePerm("invoices.read"), (req, res) => {
+  r.get("/documents/:docType/:docId/signature", requirePerm("invoices.read"), async (req, res) => {
     const docType = docTypeSchema.parse(req.params.docType);
     const docId = parseId(req, "docId");
-    res.json({ signature: getLatestDocumentSignature(ctx, docType, docId) });
+    res.json({ signature: (await getLatestDocumentSignature(ctx, docType, docId)) });
   });
 
   const applySigSchema = z.discriminatedUnion("mode", [
@@ -262,7 +262,7 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
     }),
   ]);
 
-  r.post("/documents/:docType/:docId/sign", requirePerm("signatures.manage"), (req, res) => {
+  r.post("/documents/:docType/:docId/sign", requirePerm("signatures.manage"), async (req, res) => {
     const docType = docTypeSchema.parse(req.params.docType);
     const docId = parseId(req, "docId");
     const d = applySigSchema.parse(req.body);
@@ -280,7 +280,7 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
 
       if (d.saveForReuse) {
         const now = nowIso();
-        ctx.db
+        (await ctx.db
           .prepare(
             `INSERT INTO saved_signatures (user_id, signer_name, signer_qualification, image_cipher, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?)
@@ -290,12 +290,12 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
                image_cipher = excluded.image_cipher,
                updated_at = excluded.updated_at`,
           )
-          .run(req.user!.id, signerName, signerQual, imageCipher, now, now);
+          .run(req.user!.id, signerName, signerQual, imageCipher, now, now));
       }
     } else {
-      const saved = ctx.db
+      const saved = (await ctx.db
         .prepare("SELECT * FROM saved_signatures WHERE user_id = ?")
-        .get(req.user!.id) as Record<string, unknown> | undefined;
+        .get(req.user!.id)) as Record<string, unknown> | undefined;
       if (!saved) {
         throw new HttpError(400, "No saved signature found for your account. Please draw your signature first.");
       }
@@ -310,7 +310,7 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
     let payloadDigest = "";
 
     if (docType === "detailed_bill") {
-      const full = loadDetailedBillFull(ctx, docId);
+      const full = (await loadDetailedBillFull(ctx, docId));
       if (!full) throw new HttpError(404, "Detailed physiotherapy bill not found");
       if (full.status === "cancelled" || full.status === "superseded") {
         throw new HttpError(409, `Cannot sign a ${full.status} bill`);
@@ -327,40 +327,40 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
         sessions: full.sessions,
       });
     } else if (docType === "invoice") {
-      const inv = ctx.db.prepare("SELECT * FROM invoices WHERE id = ?").get(docId) as Record<string, unknown> | undefined;
+      const inv = (await ctx.db.prepare("SELECT * FROM invoices WHERE id = ?").get(docId)) as Record<string, unknown> | undefined;
       if (!inv) throw new HttpError(404, "Invoice not found");
       if (inv.status === "void") throw new HttpError(409, "Cannot sign a void invoice");
-      const items = ctx.db.prepare("SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY position").all(docId);
+      const items = (await ctx.db.prepare("SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY position").all(docId));
       docNo = String(inv.invoice_no);
       payloadDigest = sha256({ invoice: inv, items });
     } else if (docType === "receipt") {
-      const pay = ctx.db.prepare("SELECT * FROM payments WHERE id = ?").get(docId) as Record<string, unknown> | undefined;
+      const pay = (await ctx.db.prepare("SELECT * FROM payments WHERE id = ?").get(docId)) as Record<string, unknown> | undefined;
       if (!pay) throw new HttpError(404, "Receipt not found");
       docNo = String(pay.receipt_no);
       payloadDigest = sha256(pay);
     } else {
-      const pat = ctx.db.prepare("SELECT id, patient_code, name FROM patients WHERE id = ?").get(docId) as Record<string, unknown> | undefined;
+      const pat = (await ctx.db.prepare("SELECT id, patient_code, name FROM patients WHERE id = ?").get(docId)) as Record<string, unknown> | undefined;
       if (!pat) throw new HttpError(404, "Patient record not found");
       docNo = `STMT-${pat.patient_code}`;
       const existingCount = (
-        ctx.db
+        (await ctx.db
           .prepare("SELECT COUNT(*) c FROM document_signatures WHERE doc_type = 'session_statement' AND doc_id = ?")
-          .get(docId) as { c: number }
+          .get(docId)) as { c: number }
       ).c;
       docVersion = existingCount + 1;
       payloadDigest = sha256({ patient: pat, signedAt: today() });
     }
 
-    const alreadySigned = ctx.db
+    const alreadySigned = (await ctx.db
       .prepare("SELECT 1 FROM document_signatures WHERE doc_type = ? AND doc_id = ? AND doc_version = ?")
-      .get(docType, docId, docVersion);
+      .get(docType, docId, docVersion));
     if (alreadySigned) {
       throw new HttpError(409, "This document version is already signed and locked against modification.");
     }
 
     const signedAt = nowIso();
-    const record = ctx.db.transaction(() => {
-      const info = ctx.db
+    const record = (await ctx.db.transaction(async () => {
+      const info = (await ctx.db
         .prepare(
           `INSERT INTO document_signatures
             (doc_type, doc_id, doc_no, doc_version, payload_sha256, image_cipher, signer_user_id, signer_username, signer_name, signer_qualification, signed_at)
@@ -378,45 +378,45 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
           signerName,
           signerQual,
           signedAt,
-        );
+        ));
 
       if (docType === "detailed_bill") {
-        ctx.db
+        (await ctx.db
           .prepare("UPDATE detailed_bills SET status = 'signed', signed_at = ?, updated_at = ? WHERE id = ?")
-          .run(signedAt, signedAt, docId);
+          .run(signedAt, signedAt, docId));
       }
 
       return Number(info.lastInsertRowid);
-    })();
+    })());
 
-    audit(ctx.db, req.user!, "document.sign", docType, docId, {
+    (await audit(ctx.db, req.user!, "document.sign", docType, docId, {
       docNo,
       docVersion,
       signerName,
       mode: d.mode,
       payloadSha256: payloadDigest,
-    });
+    }));
 
     res.status(201).json({
       signature: mapSignatureRow(
         ctx,
-        ctx.db.prepare("SELECT * FROM document_signatures WHERE id = ?").get(record) as Record<string, unknown>,
+        (await ctx.db.prepare("SELECT * FROM document_signatures WHERE id = ?").get(record)) as Record<string, unknown>,
       ),
     });
   });
 
   /* ======================= DETAILED PHYSIOTHERAPY BILLS ======================= */
 
-  r.get("/detailed-bills/next-number", requirePerm("detailed_bills.read"), (req, res) => {
+  r.get("/detailed-bills/next-number", requirePerm("detailed_bills.read"), async (req, res) => {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date ?? "")) ? String(req.query.date) : today();
-    res.json({ billNo: allocateNextDetailedBillNo(ctx.db, date, true) });
+    res.json({ billNo: (await allocateNextDetailedBillNo(ctx.db, date, true)) });
   });
 
   /**
    * Imports ONLY completed treatment sessions belonging to the selected patient
    * within [from, to]. Excludes requested, confirmed, cancelled, no_show, or other patients.
    */
-  r.get("/detailed-bills/completed-sessions", requirePerm("detailed_bills.read"), (req, res) => {
+  r.get("/detailed-bills/completed-sessions", requirePerm("detailed_bills.read"), async (req, res) => {
     const patientId = Number(req.query.patientId);
     if (!Number.isInteger(patientId) || patientId <= 0) {
       throw new HttpError(400, "Select a valid patient");
@@ -425,16 +425,16 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
     const to = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to ?? "")) ? String(req.query.to) : "9999-12-31";
     if (to < from) throw new HttpError(400, "End date cannot be earlier than start date");
 
-    const rows = ctx.db
+    const rows = (await ctx.db
       .prepare(
         `SELECT id, date, time, visit_type, physiotherapist, notes
          FROM appointments
          WHERE patient_id = ? AND status = 'completed' AND date BETWEEN ? AND ?
          ORDER BY date ASC, time ASC, id ASC`,
       )
-      .all(patientId, from, to) as Record<string, unknown>[];
+      .all(patientId, from, to)) as Record<string, unknown>[];
 
-    const defaultCharge = getSettings(ctx.db).invoice.defaultSessionChargePaise ?? 120_000;
+    const defaultCharge = (await getSettings(ctx.db)).invoice.defaultSessionChargePaise ?? 120_000;
     res.json({
       sessions: rows.map((a) => ({
         sourceAppointmentId: Number(a.id),
@@ -448,7 +448,7 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
     });
   });
 
-  r.get("/detailed-bills", requirePerm("detailed_bills.read"), (req, res) => {
+  r.get("/detailed-bills", requirePerm("detailed_bills.read"), async (req, res) => {
     const q = String(req.query.q ?? "").trim();
     const status = String(req.query.status ?? "").trim();
     const patientId = Number(req.query.patientId) || 0;
@@ -485,7 +485,7 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
     }
 
     const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
-    const rows = ctx.db
+    const rows = (await ctx.db
       .prepare(
         `SELECT b.*, p.patient_code, p.phone AS patient_phone
          FROM detailed_bills b JOIN patients p ON p.id = b.patient_id
@@ -493,22 +493,22 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
          ORDER BY b.updated_at DESC, b.id DESC
          LIMIT @limit OFFSET @offset`,
       )
-      .all(params) as Record<string, unknown>[];
+      .all(params)) as Record<string, unknown>[];
 
     const { limit: _l, offset: _o, ...countParams } = params;
     void _l;
     void _o;
     const total = (
-      ctx.db
+      (await ctx.db
         .prepare(`SELECT COUNT(*) c FROM detailed_bills b JOIN patients p ON p.id = b.patient_id ${where}`)
-        .get(countParams) as { c: number }
+        .get(countParams)) as { c: number }
     ).c;
 
     res.json({ total, items: rows.map(mapBillSummary) });
   });
 
-  r.get("/detailed-bills/:id", requirePerm("detailed_bills.read"), (req, res) => {
-    const full = loadDetailedBillFull(ctx, parseId(req));
+  r.get("/detailed-bills/:id", requirePerm("detailed_bills.read"), async (req, res) => {
+    const full = (await loadDetailedBillFull(ctx, parseId(req)));
     if (!full) throw new HttpError(404, "Detailed physiotherapy bill not found");
     res.json(full);
   });
@@ -535,32 +535,32 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
     sessions: z.array(sessionItemSchema).min(1, "Add at least one treatment session").max(400),
   });
 
-  function writeBillSessions(billId: number, sessions: ReturnType<typeof calcDetailedBill>["sessions"]) {
-    ctx.db.prepare("DELETE FROM detailed_bill_sessions WHERE detailed_bill_id = ?").run(billId);
+  async function writeBillSessions(billId: number, sessions: ReturnType<typeof calcDetailedBill>["sessions"]) {
+    (await ctx.db.prepare("DELETE FROM detailed_bill_sessions WHERE detailed_bill_id = ?").run(billId));
     const ins = ctx.db.prepare(
       `INSERT INTO detailed_bill_sessions
         (detailed_bill_id, sl_no, session_date, day_name, particulars, amount, source_appointment_id)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const s of sessions) {
-      ins.run(billId, s.slNo, s.sessionDate, s.dayName, s.particulars, s.amount, s.sourceAppointmentId);
+      (await ins.run(billId, s.slNo, s.sessionDate, s.dayName, s.particulars, s.amount, s.sourceAppointmentId));
     }
   }
 
-  r.post("/detailed-bills", requirePerm("detailed_bills.write"), (req, res) => {
+  r.post("/detailed-bills", requirePerm("detailed_bills.write"), async (req, res) => {
     const d = billPayloadSchema.parse(req.body);
-    const patient = ctx.db
+    const patient = (await ctx.db
       .prepare("SELECT id, anonymised_at FROM patients WHERE id = ?")
-      .get(d.patientId) as { id: number; anonymised_at: string | null } | undefined;
+      .get(d.patientId)) as { id: number; anonymised_at: string | null } | undefined;
     if (!patient) throw new HttpError(400, "Patient not found");
     if (patient.anonymised_at) throw new HttpError(409, "Cannot generate a bill for an anonymised patient record");
 
     // Verify imported appointment IDs actually belong to this patient and are completed
     for (const s of d.sessions) {
       if (s.sourceAppointmentId != null) {
-        const okAppt = ctx.db
+        const okAppt = (await ctx.db
           .prepare("SELECT 1 FROM appointments WHERE id = ? AND patient_id = ? AND status = 'completed'")
-          .get(s.sourceAppointmentId, d.patientId);
+          .get(s.sourceAppointmentId, d.patientId));
         if (!okAppt) {
           throw new HttpError(400, "Imported session must belong to the selected patient and be marked completed");
         }
@@ -572,13 +572,13 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
       treatmentEndDate: d.treatmentEndDate,
     });
 
-    const created = ctx.db.transaction(() => {
-      const billNo = d.billNo?.trim() || allocateNextDetailedBillNo(ctx.db, d.billDate, false);
-      const dup = ctx.db.prepare("SELECT 1 FROM detailed_bills WHERE bill_no = ?").get(billNo);
+    const created = (await ctx.db.transaction(async () => {
+      const billNo = d.billNo?.trim() || (await allocateNextDetailedBillNo(ctx.db, d.billDate, false));
+      const dup = (await ctx.db.prepare("SELECT 1 FROM detailed_bills WHERE bill_no = ?").get(billNo));
       if (dup) throw new HttpError(409, `Bill number "${billNo}" already exists. Use a unique bill number.`);
 
       const now = nowIso();
-      const info = ctx.db
+      const info = (await ctx.db
         .prepare(
           `INSERT INTO detailed_bills
             (bill_no, version, patient_id, patient_name, patient_age_gender, referred_by,
@@ -604,26 +604,26 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
           req.user!.id,
           now,
           now,
-        );
+        ));
       const billId = Number(info.lastInsertRowid);
-      writeBillSessions(billId, calc.sessions);
+      (await writeBillSessions(billId, calc.sessions));
       return { id: billId, billNo };
-    })();
+    })());
 
-    audit(ctx.db, req.user!, "detailed_bill.create", "detailed_bill", created.id, {
+    (await audit(ctx.db, req.user!, "detailed_bill.create", "detailed_bill", created.id, {
       billNo: created.billNo,
       totalSessions: calc.totalSessions,
       totalAmount: calc.totalAmount,
-    });
+    }));
 
-    res.status(201).json(loadDetailedBillFull(ctx, created.id));
+    res.status(201).json((await loadDetailedBillFull(ctx, created.id)));
   });
 
-  r.put("/detailed-bills/:id", requirePerm("detailed_bills.write"), (req, res) => {
+  r.put("/detailed-bills/:id", requirePerm("detailed_bills.write"), async (req, res) => {
     const billId = parseId(req);
-    const cur = ctx.db
+    const cur = (await ctx.db
       .prepare("SELECT id, bill_no, status FROM detailed_bills WHERE id = ?")
-      .get(billId) as { id: number; bill_no: string; status: DetailedBillStatus } | undefined;
+      .get(billId)) as { id: number; bill_no: string; status: DetailedBillStatus } | undefined;
     if (!cur) throw new HttpError(404, "Detailed physiotherapy bill not found");
 
     // Signed, finalized, shared, cancelled, or superseded bills are immutable!
@@ -641,13 +641,13 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
     });
 
     const nextBillNo = d.billNo?.trim() || cur.bill_no;
-    const collision = ctx.db
+    const collision = (await ctx.db
       .prepare("SELECT 1 FROM detailed_bills WHERE bill_no = ? AND id != ?")
-      .get(nextBillNo, billId);
+      .get(nextBillNo, billId));
     if (collision) throw new HttpError(409, `Bill number "${nextBillNo}" is already used by another bill.`);
 
-    ctx.db.transaction(() => {
-      ctx.db
+    (await ctx.db.transaction(async () => {
+      (await ctx.db
         .prepare(
           `UPDATE detailed_bills SET
             bill_no = ?, patient_id = ?, patient_name = ?, patient_age_gender = ?, referred_by = ?,
@@ -672,26 +672,26 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
           d.notes,
           nowIso(),
           billId,
-        );
-      writeBillSessions(billId, calc.sessions);
-    })();
+        ));
+      (await writeBillSessions(billId, calc.sessions));
+    })());
 
-    audit(ctx.db, req.user!, "detailed_bill.update", "detailed_bill", billId, {
+    (await audit(ctx.db, req.user!, "detailed_bill.update", "detailed_bill", billId, {
       billNo: nextBillNo,
       totalSessions: calc.totalSessions,
       totalAmount: calc.totalAmount,
-    });
+    }));
 
-    res.json(loadDetailedBillFull(ctx, billId));
+    res.json((await loadDetailedBillFull(ctx, billId)));
   });
 
-  r.post("/detailed-bills/:id/status", requirePerm("detailed_bills.write"), (req, res) => {
+  r.post("/detailed-bills/:id/status", requirePerm("detailed_bills.write"), async (req, res) => {
     const billId = parseId(req);
     const { status } = z
       .object({ status: z.enum(["draft", "ready_for_signature", "finalized", "shared", "cancelled"]) })
       .parse(req.body);
 
-    const cur = loadDetailedBillFull(ctx, billId);
+    const cur = (await loadDetailedBillFull(ctx, billId));
     if (!cur) throw new HttpError(404, "Detailed physiotherapy bill not found");
     if (cur.status === "superseded") throw new HttpError(409, "Superseded bills cannot change status");
 
@@ -702,24 +702,24 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
 
     const now = nowIso();
     const sharedAt = status === "shared" ? now : cur.sharedAt;
-    ctx.db
+    (await ctx.db
       .prepare("UPDATE detailed_bills SET status = ?, shared_at = ?, updated_at = ? WHERE id = ?")
-      .run(status, sharedAt, now, billId);
+      .run(status, sharedAt, now, billId));
 
-    audit(ctx.db, req.user!, `detailed_bill.${status}`, "detailed_bill", billId, { billNo: cur.billNo });
-    res.json(loadDetailedBillFull(ctx, billId));
+    (await audit(ctx.db, req.user!, `detailed_bill.${status}`, "detailed_bill", billId, { billNo: cur.billNo }));
+    res.json((await loadDetailedBillFull(ctx, billId)));
   });
 
   /** Clones an existing bill into a brand-new editable Draft with a fresh unique bill number. */
-  r.post("/detailed-bills/:id/duplicate", requirePerm("detailed_bills.write"), (req, res) => {
-    const src = loadDetailedBillFull(ctx, parseId(req));
+  r.post("/detailed-bills/:id/duplicate", requirePerm("detailed_bills.write"), async (req, res) => {
+    const src = (await loadDetailedBillFull(ctx, parseId(req)));
     if (!src) throw new HttpError(404, "Detailed physiotherapy bill not found");
 
     const nowDate = today();
     const now = nowIso();
-    const newId = ctx.db.transaction(() => {
-      const newBillNo = allocateNextDetailedBillNo(ctx.db, nowDate, false);
-      const info = ctx.db
+    const newId = (await ctx.db.transaction(async () => {
+      const newBillNo = (await allocateNextDetailedBillNo(ctx.db, nowDate, false));
+      const info = (await ctx.db
         .prepare(
           `INSERT INTO detailed_bills
             (bill_no, version, patient_id, patient_name, patient_age_gender, referred_by,
@@ -744,17 +744,17 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
           req.user!.id,
           now,
           now,
-        );
+        ));
       const id = Number(info.lastInsertRowid);
-      writeBillSessions(
+      (await writeBillSessions(
         id,
         src.sessions.map((s, idx) => ({ ...s, slNo: idx + 1 })),
-      );
+      ));
       return id;
-    })();
+    })());
 
-    audit(ctx.db, req.user!, "detailed_bill.duplicate", "detailed_bill", newId, { fromBillNo: src.billNo });
-    res.status(201).json(loadDetailedBillFull(ctx, newId));
+    (await audit(ctx.db, req.user!, "detailed_bill.duplicate", "detailed_bill", newId, { fromBillNo: src.billNo }));
+    res.status(201).json((await loadDetailedBillFull(ctx, newId)));
   });
 
   /**
@@ -762,8 +762,8 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
    * Preserves the original signed version intact (marked `superseded`) and creates
    * an editable `draft` v(N+1) linked via `parent_bill_id` / `superseded_by_id`.
    */
-  r.post("/detailed-bills/:id/revise", requirePerm("detailed_bills.write"), (req, res) => {
-    const src = loadDetailedBillFull(ctx, parseId(req));
+  r.post("/detailed-bills/:id/revise", requirePerm("detailed_bills.write"), async (req, res) => {
+    const src = (await loadDetailedBillFull(ctx, parseId(req)));
     if (!src) throw new HttpError(404, "Detailed physiotherapy bill not found");
     if (src.status === "superseded") {
       throw new HttpError(409, "This bill has already been superseded by a newer revision.");
@@ -773,14 +773,14 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
     const nextVer = src.version + 1;
     let revBillNo = `${baseNo}-R${nextVer}`;
     let suffix = nextVer;
-    while (ctx.db.prepare("SELECT 1 FROM detailed_bills WHERE bill_no = ?").get(revBillNo)) {
+    while ((await ctx.db.prepare("SELECT 1 FROM detailed_bills WHERE bill_no = ?").get(revBillNo))) {
       suffix++;
       revBillNo = `${baseNo}-R${suffix}`;
     }
 
     const now = nowIso();
-    const newId = ctx.db.transaction(() => {
-      const info = ctx.db
+    const newId = (await ctx.db.transaction(async () => {
+      const info = (await ctx.db
         .prepare(
           `INSERT INTO detailed_bills
             (bill_no, version, parent_bill_id, patient_id, patient_name, patient_age_gender, referred_by,
@@ -807,26 +807,26 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
           req.user!.id,
           now,
           now,
-        );
+        ));
       const id = Number(info.lastInsertRowid);
-      writeBillSessions(
+      (await writeBillSessions(
         id,
         src.sessions.map((s, idx) => ({ ...s, slNo: idx + 1 })),
-      );
-      ctx.db
+      ));
+      (await ctx.db
         .prepare("UPDATE detailed_bills SET status = 'superseded', superseded_by_id = ?, updated_at = ? WHERE id = ?")
-        .run(id, now, src.id);
+        .run(id, now, src.id));
       return id;
-    })();
+    })());
 
-    audit(ctx.db, req.user!, "detailed_bill.revise", "detailed_bill", newId, {
+    (await audit(ctx.db, req.user!, "detailed_bill.revise", "detailed_bill", newId, {
       supersedesId: src.id,
       supersedesBillNo: src.billNo,
       newBillNo: revBillNo,
       version: nextVer,
-    });
+    }));
 
-    res.status(201).json(loadDetailedBillFull(ctx, newId));
+    res.status(201).json((await loadDetailedBillFull(ctx, newId)));
   });
 
   return r;

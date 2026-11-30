@@ -14,8 +14,8 @@ import {
 /** Loopback-only webhook endpoint authenticated via shared sync Bearer token. */
 export function inquiryWebhookRoutes(ctx: Ctx) {
   const r = Router();
-  r.post("/inquiries/webhook", (req, res) => {
-    const result = receiveInquiryWebhook(ctx, req.headers.authorization, req.body);
+  r.post("/inquiries/webhook", async (req, res) => {
+    const result = (await receiveInquiryWebhook(ctx, req.headers.authorization, req.body));
     res.status(201).json({ ok: true, added: result.added });
   });
   return r;
@@ -24,17 +24,17 @@ export function inquiryWebhookRoutes(ctx: Ctx) {
 export function inquiryRoutes(ctx: Ctx) {
   const r = Router();
 
-  r.get("/inquiries", requirePerm("inquiries.read"), (req, res) => {
-    const { items, total } = listLocalInquiries(ctx.db, {
+  r.get("/inquiries", requirePerm("inquiries.read"), async (req, res) => {
+    const { items, total } = (await listLocalInquiries(ctx.db, {
       q: typeof req.query.q === "string" ? req.query.q : undefined,
       visitType: typeof req.query.visitType === "string" ? req.query.visitType : undefined,
       limit: req.query.limit ? Number(req.query.limit) : 200,
-    });
-    res.json({ items, total, sync: getInquirySyncStatus(ctx) });
+    }));
+    res.json({ items, total, sync: (await getInquirySyncStatus(ctx)) });
   });
 
-  r.get("/inquiries/status", requirePerm("inquiries.read"), (_req, res) => {
-    res.json(getInquirySyncStatus(ctx));
+  r.get("/inquiries/status", requirePerm("inquiries.read"), async (_req, res) => {
+    res.json((await getInquirySyncStatus(ctx)));
   });
 
   r.post("/inquiries/sync", requirePerm("inquiries.read"), async (_req, res) => {
@@ -54,8 +54,8 @@ export function inquiryRoutes(ctx: Ctx) {
     res.json(result);
   });
 
-  r.post("/inquiries/disconnect", requirePerm("settings.write"), (req, res) => {
-    res.json({ status: disconnectWebsiteSync(ctx, req.user!) });
+  r.post("/inquiries/disconnect", requirePerm("settings.write"), async (req, res) => {
+    res.json({ status: (await disconnectWebsiteSync(ctx, req.user!)) });
   });
 
   return r;

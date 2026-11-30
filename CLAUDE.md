@@ -2,7 +2,7 @@
 
 Two separate products, no shared code:
 - `website/`: public Next.js site, deployed to Vercel (project `namma-physio-centre`, team "infinity web and apps"), live at https://namma-physio-centre-psi.vercel.app. Booking data in Neon project `namma-physio-website`.
-- `billing-desktop/`: private offline Electron + SQLite billing app for the clinic laptop. Never deploy it anywhere.
+- `billing-desktop/`: private billing app. Since Nov 30, 2026 (owner-approved) it runs **online** for phone use: Vercel project `namma-physio-billing` (root `billing-desktop/`, function `api/index.ts`, static `dist/`) + Neon project `namma-physio-billing` (Singapore; Mumbai not offered). Login + one-time setup code, AES-encrypted signatures, daily backup snapshots. Locally/tests it uses PGlite (in-process Postgres). The GitHub Pages demo (`gh-pages`) is a separate fictional sandbox; never put real data there.
 
 Active branch: `claude/laughing-turing-saug5v` (Vercel's production branch is `main`; production deploys so far were made from this branch).
 
@@ -23,4 +23,4 @@ Never commit or echo secrets (DB URLs, admin hash/secret, API keys). They live i
 
 ## Commands
 - Website: `cd website && npm install && npm run dev` · checks: `npx tsc --noEmit && npx next lint && npx next build`
-- Billing: `cd billing-desktop && npm install --include=dev && npm test && npm run build && npm start` → http://127.0.0.1:5180
+- Billing: `cd billing-desktop && npm install --include=dev && npm test && npm run build && npm start` → http://127.0.0.1:5180 (local PGlite in `data-dev/pgdata`). Online env vars (Vercel): `DATABASE_URL`, `NPB_PUBLIC_ORIGIN`, `NPB_SECRET_KEY` (never change once data exists), `NPB_SETUP_CODE`, `CRON_SECRET`.

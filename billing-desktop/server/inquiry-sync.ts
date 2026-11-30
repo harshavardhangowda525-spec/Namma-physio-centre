@@ -68,8 +68,8 @@ export function validateWebsiteUrl(raw: string): string {
   return parsed.toString().replace(/\/+$/, "");
 }
 
-export function getWebsiteUrl(ctx: Ctx): string {
-  const stored = getKV(ctx.db, KV_URL);
+export async function getWebsiteUrl(ctx: Ctx): Promise<string> {
+  const stored = (await getKV(ctx.db, KV_URL));
   if (stored) return stored;
   const envUrl = process.env.NPB_WEBSITE_URL?.trim();
   if (envUrl) {
@@ -82,8 +82,8 @@ export function getWebsiteUrl(ctx: Ctx): string {
   return DEFAULT_WEBSITE_URL;
 }
 
-function getSyncToken(ctx: Ctx): string | null {
-  const stored = getKV(ctx.db, KV_TOKEN);
+export async function getSyncToken(ctx: Ctx): Promise<string | null> {
+  const stored = (await getKV(ctx.db, KV_TOKEN));
   if (stored) {
     try {
       return ctx.secretStore.decrypt(stored);
@@ -95,27 +95,27 @@ function getSyncToken(ctx: Ctx): string | null {
   return envToken && envToken.length >= 20 ? envToken : null;
 }
 
-function getCursor(db: DB): number {
-  const v = Number(getKV(db, KV_CURSOR) ?? "0");
+async function getCursor(db: DB): Promise<number> {
+  const v = Number((await getKV(db, KV_CURSOR)) ?? "0");
   return Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
 }
 
-function totalCount(db: DB): number {
-  return (db.prepare("SELECT COUNT(*) c FROM appointment_inquiries").get() as { c: number }).c;
+async function totalCount(db: DB): Promise<number> {
+  return ((await db.prepare("SELECT COUNT(*) c FROM appointment_inquiries").get()) as { c: number }).c;
 }
 
-export function getInquirySyncStatus(ctx: Ctx): InquirySyncStatus {
+export async function getInquirySyncStatus(ctx: Ctx): Promise<InquirySyncStatus> {
   const rt = runtime(ctx);
-  const configured = !!getSyncToken(ctx);
+  const configured = !!(await getSyncToken(ctx));
   const state: InquirySyncState = !configured ? "unconfigured" : rt.state === "unconfigured" ? "idle" : rt.state;
   return {
     configured,
-    websiteUrl: getWebsiteUrl(ctx),
+    websiteUrl: (await getWebsiteUrl(ctx)),
     state,
-    lastSyncAt: getKV(ctx.db, KV_LAST_SYNC),
+    lastSyncAt: (await getKV(ctx.db, KV_LAST_SYNC)),
     lastAttemptAt: rt.lastAttemptAt,
     lastError: configured ? rt.lastError : null,
-    totalInquiries: totalCount(ctx.db),
+    totalInquiries: (await totalCount(ctx.db)),
   };
 }
 
@@ -139,10 +139,10 @@ type DbInquiryRow = {
   synced_at: string;
 };
 
-export function listLocalInquiries(
+export async function listLocalInquiries(
   db: DB,
   opts: { q?: string; visitType?: string; limit?: number } = {},
-): { items: AppointmentInquiry[]; total: number } {
+): Promise<{ items: AppointmentInquiry[]; total: number }> {
   const q = (opts.q ?? "").trim();
   const visitType = opts.visitType === "clinic" || opts.visitType === "home" ? opts.visitType : "";
   const limit = Math.min(500, Math.max(1, Number(opts.limit) || 200));
@@ -163,14 +163,14 @@ export function listLocalInquiries(
   }
 
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-  const total = (db.prepare(`SELECT COUNT(*) c FROM appointment_inquiries ${where}`).get(...params) as { c: number }).c;
-  const rows = db
+  const total = ((await db.prepare(`SELECT COUNT(*) c FROM appointment_inquiries ${where}`).get(...params)) as { c: number }).c;
+  const rows = (await db
     .prepare(
       `SELECT * FROM appointment_inquiries ${where}
        ORDER BY submitted_at DESC, COALESCE(remote_id, 0) DESC, id DESC
        LIMIT ?`,
     )
-    .all(...params, limit) as DbInquiryRow[];
+    .all(...params, limit)) as DbInquiryRow[];
 
   return {
     total,
@@ -197,7 +197,7 @@ export function listLocalInquiries(
 }
 
 /** Idempotently stores website inquiries without creating duplicates. Returns newly added count. */
-export function upsertRemoteInquiries(db: DB, items: RemoteInquiry[]): number {
+export async function upsertRemoteInquiries(db: DB, items: RemoteInquiry[]): Promise<number> {
   if (items.length === 0) return 0;
   const existsStmt = db.prepare("SELECT 1 FROM appointment_inquiries WHERE reference = ?");
   const upsertStmt = db.prepare(`
@@ -211,10 +211,10 @@ export function upsertRemoteInquiries(db: DB, items: RemoteInquiry[]): number {
   `);
 
   let added = 0;
-  db.transaction(() => {
+  (await db.transaction(async () => {
     for (const r of items) {
-      const seen = existsStmt.get(r.reference);
-      upsertStmt.run(
+      const seen = (await existsStmt.get(r.reference));
+      (await upsertStmt.run(
         r.id || null,
         r.reference,
         r.visit_type,
@@ -230,10 +230,10 @@ export function upsertRemoteInquiries(db: DB, items: RemoteInquiry[]): number {
         r.notes ?? null,
         r.consent_at,
         r.created_at,
-      );
+      ));
       if (!seen) added++;
     }
-  })();
+  })());
   return added;
 }
 
@@ -248,19 +248,19 @@ export function syncInquiriesNow(ctx: Ctx): Promise<{ added: number; status: Inq
   if (rt.inFlight) return rt.inFlight;
 
   const task = (async () => {
-    const token = getSyncToken(ctx);
+    const token = (await getSyncToken(ctx));
     if (!token) {
       rt.state = "unconfigured";
       rt.lastError = null;
-      return { added: 0, status: getInquirySyncStatus(ctx) };
+      return { added: 0, status: (await getInquirySyncStatus(ctx)) };
     }
 
-    const websiteUrl = getWebsiteUrl(ctx);
+    const websiteUrl = (await getWebsiteUrl(ctx));
     rt.state = "syncing";
     rt.lastAttemptAt = nowIso();
 
     let totalAdded = 0;
-    let cursor = getCursor(ctx.db);
+    let cursor = (await getCursor(ctx.db));
 
     try {
       for (let page = 0; page < 25; page++) {
@@ -276,23 +276,23 @@ export function syncInquiriesNow(ctx: Ctx): Promise<{ added: number; status: Inq
         if (res.status === 401 || res.status === 403) {
           rt.state = "auth_error";
           rt.lastError = "Sync credentials were rejected by the website. Reconnect in Sync settings.";
-          return { added: totalAdded, status: getInquirySyncStatus(ctx) };
+          return { added: totalAdded, status: (await getInquirySyncStatus(ctx)) };
         }
         if (!res.ok) {
           const body = (await res.json().catch(() => null)) as { error?: string } | null;
           rt.state = "error";
           rt.lastError = body?.error ?? `Website returned HTTP ${res.status}`;
-          return { added: totalAdded, status: getInquirySyncStatus(ctx) };
+          return { added: totalAdded, status: (await getInquirySyncStatus(ctx)) };
         }
 
         const payload = syncResponseSchema.parse(await res.json());
-        totalAdded += upsertRemoteInquiries(ctx.db, payload.inquiries);
+        totalAdded += (await upsertRemoteInquiries(ctx.db, payload.inquiries));
 
         const prevCursor = cursor;
         const nextCursor = Math.max(cursor, payload.nextCursor);
         if (nextCursor > cursor) {
           cursor = nextCursor;
-          setKV(ctx.db, KV_CURSOR, String(cursor));
+          (await setKV(ctx.db, KV_CURSOR, String(cursor)));
         }
 
         if (!payload.hasMore || payload.inquiries.length === 0 || nextCursor <= prevCursor) {
@@ -300,10 +300,10 @@ export function syncInquiriesNow(ctx: Ctx): Promise<{ added: number; status: Inq
         }
       }
 
-      setKV(ctx.db, KV_LAST_SYNC, nowIso());
+      (await setKV(ctx.db, KV_LAST_SYNC, nowIso()));
       rt.state = "idle";
       rt.lastError = null;
-      return { added: totalAdded, status: getInquirySyncStatus(ctx) };
+      return { added: totalAdded, status: (await getInquirySyncStatus(ctx)) };
     } catch (e) {
       if (e instanceof z.ZodError) {
         rt.state = "error";
@@ -312,7 +312,7 @@ export function syncInquiriesNow(ctx: Ctx): Promise<{ added: number; status: Inq
         rt.state = "offline";
         rt.lastError = "Offline — pending website inquiries will sync automatically when internet reconnects.";
       }
-      return { added: totalAdded, status: getInquirySyncStatus(ctx) };
+      return { added: totalAdded, status: (await getInquirySyncStatus(ctx)) };
     }
   })();
 
@@ -357,7 +357,7 @@ export async function connectWebsiteSync(
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
           password: input.password,
-          deviceLabel: getSettings(ctx.db).clinic.name,
+          deviceLabel: (await getSettings(ctx.db)).clinic.name,
         }),
         signal: AbortSignal.timeout(12_000),
       });
@@ -373,29 +373,29 @@ export async function connectWebsiteSync(
     throw new HttpError(400, "Provide either the website admin password or a sync token");
   }
 
-  setKV(ctx.db, KV_URL, websiteUrl);
-  setKV(ctx.db, KV_TOKEN, ctx.secretStore.encrypt(syncToken));
-  setKV(ctx.db, KV_CURSOR, "0");
+  (await setKV(ctx.db, KV_URL, websiteUrl));
+  (await setKV(ctx.db, KV_TOKEN, ctx.secretStore.encrypt(syncToken)));
+  (await setKV(ctx.db, KV_CURSOR, "0"));
 
   const rt = runtime(ctx);
   rt.state = "idle";
   rt.lastError = null;
 
-  audit(ctx.db, actor, "inquiries.connect", "settings", KV_URL, { websiteUrl });
+  (await audit(ctx.db, actor, "inquiries.connect", "settings", KV_URL, { websiteUrl }));
   return syncInquiriesNow(ctx);
 }
 
-export function disconnectWebsiteSync(ctx: Ctx, actor: SessionUser): InquirySyncStatus {
-  setKV(ctx.db, KV_TOKEN, null);
+export async function disconnectWebsiteSync(ctx: Ctx, actor: SessionUser): Promise<InquirySyncStatus> {
+  (await setKV(ctx.db, KV_TOKEN, null));
   const rt = runtime(ctx);
   rt.state = "unconfigured";
   rt.lastError = null;
-  audit(ctx.db, actor, "inquiries.disconnect", "settings", KV_URL);
-  return getInquirySyncStatus(ctx);
+  (await audit(ctx.db, actor, "inquiries.disconnect", "settings", KV_URL));
+  return (await getInquirySyncStatus(ctx));
 }
 
-function verifyBearerAgainstConfigured(ctx: Ctx, authHeader: string | undefined): boolean {
-  const configured = getSyncToken(ctx);
+async function verifyBearerAgainstConfigured(ctx: Ctx, authHeader: string | undefined): Promise<boolean> {
+  const configured = (await getSyncToken(ctx));
   if (!configured || !authHeader) return false;
   const m = /^Bearer\s+(\S+)$/i.exec(authHeader.trim());
   if (!m) return false;
@@ -404,13 +404,13 @@ function verifyBearerAgainstConfigured(ctx: Ctx, authHeader: string | undefined)
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-export function receiveInquiryWebhook(ctx: Ctx, authHeader: string | undefined, body: unknown): { added: number } {
-  if (!verifyBearerAgainstConfigured(ctx, authHeader)) {
+export async function receiveInquiryWebhook(ctx: Ctx, authHeader: string | undefined, body: unknown): Promise<{ added: number }> {
+  if (!(await verifyBearerAgainstConfigured(ctx, authHeader))) {
     throw new HttpError(401, "Unauthorized webhook");
   }
   const parsed = z.object({ inquiry: remoteInquirySchema }).parse(body);
-  const added = upsertRemoteInquiries(ctx.db, [parsed.inquiry]);
-  setKV(ctx.db, KV_LAST_SYNC, nowIso());
+  const added = (await upsertRemoteInquiries(ctx.db, [parsed.inquiry]));
+  (await setKV(ctx.db, KV_LAST_SYNC, nowIso()));
   const rt = runtime(ctx);
   rt.state = "idle";
   rt.lastError = null;
@@ -422,8 +422,8 @@ export function startInquirySync(
   opts: { intervalMs?: number; log?: (msg: string) => void } = {},
 ) {
   const intervalMs = opts.intervalMs ?? 15_000;
-  const tick = () => {
-    if (!getSyncToken(ctx)) return;
+  const tick = async () => {
+    if (!(await getSyncToken(ctx))) return;
     void syncInquiriesNow(ctx).then((r) => {
       if (r.added > 0 && opts.log) opts.log(`[inquiries] synchronized ${r.added} new website inquiry(s)`);
     });

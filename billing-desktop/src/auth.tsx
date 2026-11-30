@@ -6,6 +6,8 @@ import { get, onUnauthorised, post } from "./api";
 type AuthState = {
   user: SessionUser | null;
   needsSetup: boolean;
+  /** Online app: first-run setup needs the one-time setup code. */
+  setupCodeRequired: boolean;
   clinicName: string;
   ready: boolean;
   refresh: () => Promise<void>;
@@ -19,13 +21,15 @@ export const useAuth = () => useContext(Ctx);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [setupCodeRequired, setSetupCodeRequired] = useState(false);
   const [clinicName, setClinicName] = useState("Namma Physio Centre");
   const [ready, setReady] = useState(false);
 
   const refresh = useCallback(async () => {
-    const s = await get<{ needsSetup: boolean; user: SessionUser | null; clinicName: string }>("/auth/status");
+    const s = await get<{ needsSetup: boolean; setupCodeRequired?: boolean; user: SessionUser | null; clinicName: string }>("/auth/status");
     setUser(s.user);
     setNeedsSetup(s.needsSetup);
+    setSetupCodeRequired(!!s.setupCodeRequired);
     setClinicName(s.clinicName);
     setReady(true);
   }, []);
@@ -58,7 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ user, needsSetup, clinicName, ready, refresh, setUser, logout, can: (p) => can(user?.role, p) }}>
+    <Ctx.Provider value={{ user, needsSetup, setupCodeRequired, clinicName, ready, refresh, setUser, logout, can: (p) => can(user?.role, p) }}>
       {children}
     </Ctx.Provider>
   );

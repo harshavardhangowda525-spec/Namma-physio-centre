@@ -1552,53 +1552,35 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
 
   if (m === "GET" && path === "/backups/status") {
     assertPerm(st, "backups.manage");
-    const defaultDest = "C:\\Users\\Clinic\\AppData\\Roaming\\Namma Physio Billing\\data\\backups";
     return {
       lastBackupAt: st.backups[st.backups.length - 1]?.createdAt ?? null,
       lastError: null,
-      schedule: st.settings.backup.schedule,
-      encrypt: st.settings.backup.encrypt,
-      passphraseSet: true,
-      osProtectedSecrets: true,
-      sameDriveOnly: st.settings.backup.destinations.length === 0,
-      destinations: [
-        { path: defaultDest, isDefault: true, writable: true },
-        ...st.settings.backup.destinations.map((d) => ({ path: d, isDefault: false, writable: true })),
-      ],
-      dbFile: "C:\\Users\\Clinic\\AppData\\Roaming\\Namma Physio Billing\\data\\namma-physio.db",
-      log: st.backups.map((bk, idx) => ({ id: idx + 1, at: bk.createdAt, kind: bk.kind, destination: bk.destination, ok: 1, message: null, size: bk.size })),
+      keep: 30,
+      snapshots: st.backups.map((bk, idx) => ({ id: idx + 1, at: bk.createdAt, kind: bk.kind, size: bk.size })).reverse(),
     } as T;
   }
-  if (m === "GET" && path === "/backups") {
+  if (m === "GET" && (path === "/backups/download" || /^\/backups\/snapshots\/\d+\/download$/.test(path))) {
     assertPerm(st, "backups.manage");
-    return [...st.backups].reverse() as T;
+    return {
+      app: "namma-physio-billing",
+      format: 1,
+      exportedAt: new Date().toISOString(),
+      note: "Demo sandbox: fictional sample data only",
+      counts: { patients: st.patients.length, invoices: st.invoices.length, payments: st.payments.length },
+      tables: { patients: st.patients, invoices: st.invoices, payments: st.payments },
+    } as T;
   }
   if (m === "POST" && path === "/backups") {
     const u = assertPerm(st, "backups.manage");
     const now = new Date().toISOString();
-    const dests = ["C:\\Users\\Clinic\\AppData\\Roaming\\Namma Physio Billing\\data\\backups", ...st.settings.backup.destinations];
-    for (const d of dests) {
-      st.backups.push({
-        file: `${d}\\namma-physio-${now.slice(0, 10)}.npcbak`,
-        name: `namma-physio-${now.slice(0, 10)}.npcbak`,
-        destination: d,
-        size: 188_416,
-        createdAt: now,
-        encrypted: st.settings.backup.encrypt,
-        kind: "manual",
-      });
-    }
-    logAudit(st, u, "backup.manual", "backup", null);
+    st.backups.push({ file: `snapshot-${now}`, name: `snapshot-${now}`, destination: "online snapshot", size: 188_416, createdAt: now, encrypted: false, kind: "manual" });
+    logAudit(st, u, "backup.create", "backup", null);
     saveState(st);
-    return { results: dests.map((destination) => ({ destination, ok: true })) } as T;
+    return { id: st.backups.length, at: now, size: 188_416 } as T;
   }
-  if (m === "POST" && path === "/backups/verify") {
+  if (m === "POST" && path === "/backups/restore") {
     assertPerm(st, "backups.manage");
-    return { ok: true, patients: st.patients.length, invoices: st.invoices.length, payments: st.payments.length } as T;
-  }
-  if (m === "POST" && (path === "/backups/passphrase" || path === "/backups/restore")) {
-    assertPerm(st, "backups.manage");
-    return { ok: true } as T;
+    throw new DemoApiError(400, "Restore is disabled in the demo sandbox");
   }
 
   if (m === "GET" && path === "/inquiries") {

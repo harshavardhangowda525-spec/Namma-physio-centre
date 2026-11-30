@@ -89,8 +89,8 @@ export function LoginPage() {
 }
 
 export function SetupPage() {
-  const { setUser, refresh } = useAuth();
-  const [f, setF] = useState({ username: "", displayName: "Dr. Sunil Kumar", password: "", confirm: "" });
+  const { setUser, refresh, setupCodeRequired } = useAuth();
+  const [f, setF] = useState({ username: "", displayName: "Dr. Sunil Kumar PT", password: "", confirm: "", setupCode: "" });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function submit(e: FormEvent) {
@@ -110,6 +110,11 @@ export function SetupPage() {
   return (
     <Shell title="Set up your clinic" subtitle="Create the administrator account. You'll use it to manage staff, settings and backups.">
       <form onSubmit={submit} className="space-y-4">
+        {setupCodeRequired && (
+          <Field label="Setup code" hint="The one-time code from your developer. It only works once, for this first account.">
+            <input className="input" autoComplete="one-time-code" value={f.setupCode} onChange={(e) => setF({ ...f, setupCode: e.target.value })} required />
+          </Field>
+        )}
         <Field label="Your name"><input className="input" value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} required /></Field>
         <Field label="Username" hint="Letters, numbers, dots or dashes"><input className="input" autoComplete="username" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} required /></Field>
         <Field label="Password" hint="At least 10 characters with letters and numbers"><input className="input" type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required /></Field>

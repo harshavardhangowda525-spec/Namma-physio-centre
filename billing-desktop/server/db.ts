@@ -1,13 +1,226 @@
-import Database from "better-sqlite3";
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
+import pg from "pg";
 
-export type DB = Database.Database;
+/**
+ * Database layer (Postgres).
+ *
+ * Online (Vercel): Neon Postgres via `DATABASE_URL` (node-postgres pool).
+ * Local / tests / desktop: PGlite (real Postgres compiled to WASM), stored in the data folder.
+ *
+ * The interface intentionally mirrors the old better-sqlite3 API (prepare → get/all/run,
+ * transaction) but every call is async. SQL is written once and translated here:
+ *   `?` / `@name` placeholders → `$n`, `LIKE` → `ILIKE` (SQLite LIKE was case-insensitive),
+ *   `IFNULL(` → `COALESCE(`, and INSERTs return the new id (`lastInsertRowid`).
+ */
+
+export type RunResult = { changes: number; lastInsertRowid: number };
+export type Stmt = {
+  get(...params: unknown[]): Promise<unknown>;
+  all(...params: unknown[]): Promise<unknown[]>;
+  run(...params: unknown[]): Promise<RunResult>;
+};
+export type DB = {
+  kind: "postgres" | "pglite";
+  prepare(sql: string): Stmt;
+  /** Wraps `fn` in a single transaction; returns a function to call (mirrors better-sqlite3). */
+  transaction<T>(fn: () => Promise<T>): () => Promise<T>;
+  exec(sql: string): Promise<void>;
+  close(): Promise<void>;
+};
+
+type QueryResult = { rows: Record<string, unknown>[]; rowCount: number };
+type Executor = { query(text: string, params: unknown[]): Promise<QueryResult>; exec(text: string): Promise<void> };
+
+/** Tables without an `id` column (INSERTs into these don't return an id). */
+const NO_ID_TABLES = new Set(["settings", "sessions", "schema_migrations"]);
+
+const sqlCache = new Map<string, { text: string; names: string[] | null }>();
+
+/** Replace placeholders outside of quoted strings. */
+function translate(sql: string, named: boolean): { text: string; names: string[] | null } {
+  const key = (named ? "N:" : "P:") + sql;
+  const hit = sqlCache.get(key);
+  if (hit) return hit;
+  let out = "";
+  let n = 0;
+  const names: string[] = [];
+  let quote: string | null = null;
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (quote) {
+      out += ch;
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      out += ch;
+      continue;
+    }
+    if (!named && ch === "?") {
+      out += `$${++n}`;
+      continue;
+    }
+    if (named && ch === "@" && /[A-Za-z_]/.test(sql[i + 1] ?? "")) {
+      let j = i + 1;
+      while (j < sql.length && /\w/.test(sql[j])) j++;
+      const name = sql.slice(i + 1, j);
+      let idx = names.indexOf(name);
+      if (idx < 0) {
+        names.push(name);
+        idx = names.length - 1;
+      }
+      out += `$${idx + 1}`;
+      i = j - 1;
+      continue;
+    }
+    out += ch;
+  }
+  out = out.replace(/\bLIKE\b/g, "ILIKE").replace(/\bIFNULL\(/gi, "COALESCE(");
+  const res = { text: out, names: named ? names : null };
+  sqlCache.set(key, res);
+  return res;
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) && !Buffer.isBuffer(v);
+
+function bind(sql: string, params: unknown[]): { text: string; values: unknown[] } {
+  if (params.length === 1 && isPlainObject(params[0])) {
+    const t = translate(sql, true);
+    const obj = params[0];
+    return { text: t.text, values: t.names!.map((k) => norm(obj[k])) };
+  }
+  return { text: translate(sql, false).text, values: params.map(norm) };
+}
+
+const norm = (v: unknown) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
+
+function makeDb(kind: DB["kind"], base: Executor, runTx: <T>(fn: (ex: Executor) => Promise<T>) => Promise<T>, close: () => Promise<void>): DB {
+  const als = new AsyncLocalStorage<Executor>();
+  const ex = () => als.getStore() ?? base;
+  const db: DB = {
+    kind,
+    prepare(sql: string): Stmt {
+      return {
+        async get(...params) {
+          const b = bind(sql, params);
+          const r = await ex().query(b.text, b.values);
+          return r.rows[0];
+        },
+        async all(...params) {
+          const b = bind(sql, params);
+          return (await ex().query(b.text, b.values)).rows;
+        },
+        async run(...params) {
+          let { text, values } = bind(sql, params);
+          const m = /^\s*INSERT\s+INTO\s+(\w+)/i.exec(text);
+          const wantsId = !!m && !NO_ID_TABLES.has(m[1].toLowerCase()) && !/\bRETURNING\b/i.test(text);
+          if (wantsId) text += " RETURNING id";
+          const r = await ex().query(text, values);
+          return { changes: r.rowCount ?? 0, lastInsertRowid: wantsId ? Number(r.rows[0]?.id ?? 0) : 0 };
+        },
+      };
+    },
+    transaction<T>(fn: () => Promise<T>) {
+      return () => {
+        if (als.getStore()) return fn(); // already inside a transaction: join it
+        return runTx((txEx) => als.run(txEx, fn));
+      };
+    },
+    async exec(sql: string) {
+      await ex().exec(sql);
+    },
+    close,
+  };
+  return db;
+}
+
+// ---- Postgres (Neon) ----
+let typesConfigured = false;
+function configurePgTypes() {
+  if (typesConfigured) return;
+  typesConfigured = true;
+  pg.types.setTypeParser(20, (v: string) => Number(v)); // int8 (COUNT/SUM) → number
+  pg.types.setTypeParser(1700, (v: string) => Number(v)); // numeric → number
+}
+
+export async function openPostgres(connectionString: string): Promise<DB> {
+  configurePgTypes();
+  const pool = new pg.Pool({ connectionString, max: 3, idleTimeoutMillis: 10_000, ssl: /sslmode=disable/.test(connectionString) ? undefined : { rejectUnauthorized: true } });
+  const base: Executor = {
+    async query(text, params) {
+      const r = await pool.query(text, params);
+      return { rows: r.rows, rowCount: r.rowCount ?? 0 };
+    },
+    async exec(text) {
+      await pool.query(text);
+    },
+  };
+  const runTx = async <T,>(fn: (ex: Executor) => Promise<T>) => {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const out = await fn({
+        async query(text, params) {
+          const r = await client.query(text, params);
+          return { rows: r.rows, rowCount: r.rowCount ?? 0 };
+        },
+        async exec(text) {
+          await client.query(text);
+        },
+      });
+      await client.query("COMMIT");
+      return out;
+    } catch (e) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
+  };
+  const db = makeDb("postgres", base, runTx, () => pool.end());
+  await migrate(db);
+  return db;
+}
+
+// ---- PGlite (local / tests / desktop) ----
+export async function openPglite(dir: string | null): Promise<DB> {
+  const { PGlite } = await import("@electric-sql/pglite");
+  if (dir) fs.mkdirSync(dir, { recursive: true });
+  const lite = new PGlite(dir ?? undefined, { parsers: { 20: (v: string) => Number(v), 1700: (v: string) => Number(v) } });
+  await lite.waitReady;
+  type LiteLike = { query: (t: string, p: unknown[]) => Promise<{ rows: unknown[]; affectedRows?: number }>; exec: (t: string) => Promise<unknown> };
+  const wrap = (q: LiteLike): Executor => ({
+    async query(text, params) {
+      const r = await q.query(text, params);
+      return { rows: r.rows as Record<string, unknown>[], rowCount: r.affectedRows ?? r.rows.length };
+    },
+    async exec(text) {
+      await q.exec(text);
+    },
+  });
+  const base = wrap(lite);
+  const runTx = <T,>(fn: (ex: Executor) => Promise<T>) => lite.transaction((tx) => fn(wrap(tx))) as Promise<T>;
+  const db = makeDb("pglite", base, runTx, () => lite.close());
+  await migrate(db);
+  return db;
+}
+
+/** Opens the online database when DATABASE_URL is set, otherwise a local PGlite folder. */
+export function openDatabase(dataDir: string | null): Promise<DB> {
+  const url = process.env.DATABASE_URL;
+  if (url) return openPostgres(url);
+  return openPglite(dataDir ? path.join(dataDir, "pgdata") : null);
+}
 
 /**
  * Schema migrations. Append new entries; never edit an applied migration.
  * Money columns are INTEGER paise. Dates are ISO strings (YYYY-MM-DD) and
- * timestamps are ISO 8601 UTC.
+ * timestamps are ISO 8601 UTC strings (kept as TEXT, exactly like the SQLite version).
+ * Written in the original SQLite dialect and converted by `toPgDdl`.
  */
 const MIGRATIONS: string[] = [
   /* 1 — initial schema */ `
@@ -249,29 +462,47 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX detailed_bill_sessions_bill_idx ON detailed_bill_sessions (detailed_bill_id, sl_no ASC);
   `,
+  /* 4 — online: automatic daily backup snapshots (full JSON copy of all records) */ `
+  CREATE TABLE backup_snapshots (
+    id INTEGER PRIMARY KEY,
+    at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    kind TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    data TEXT NOT NULL
+  );
+  `,
 ];
+
 
 export const EXPECTED_TABLES = ["settings", "users", "patients", "invoices", "invoice_items", "payments", "appointments", "audit_log"];
 
-export function openDatabase(file: string): DB {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const db = new Database(file);
-  db.pragma("journal_mode = WAL");
-  db.pragma("foreign_keys = ON");
-  db.pragma("synchronous = NORMAL");
-  db.pragma("busy_timeout = 5000");
-  migrate(db);
-  return db;
+const PG_NOW = `to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+export function toPgDdl(sql: string): string {
+  return sql
+    .replace(/\bINTEGER PRIMARY KEY\b/g, "INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY")
+    .replace(/DEFAULT \(strftime\('%Y-%m-%dT%H:%M:%fZ',\s*'now'\)\)/g, `DEFAULT (${PG_NOW})`)
+    .replace(/username TEXT NOT NULL UNIQUE COLLATE NOCASE/g, "username TEXT NOT NULL")
+    .replace(/\((\w+) COLLATE NOCASE\)/g, "(lower($1))");
 }
 
-export function migrate(db: DB) {
-  const current = db.pragma("user_version", { simple: true }) as number;
-  for (let v = current; v < MIGRATIONS.length; v++) {
-    db.transaction(() => {
-      db.exec(MIGRATIONS[v]);
-      db.pragma(`user_version = ${v + 1}`);
-    })();
-  }
+/** Extra Postgres-only statements appended to a migration (by index). */
+const PG_EXTRA: Record<number, string> = {
+  0: "CREATE UNIQUE INDEX users_username_ci ON users (lower(username));",
+};
+
+export async function migrate(db: DB) {
+  await db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
+  await db.transaction(async () => {
+    // Serialise concurrent cold starts (several serverless instances may boot at once).
+    if (db.kind === "postgres") await db.exec("SELECT pg_advisory_xact_lock(918273645)");
+    const row = (await db.prepare("SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations").get()) as { v: number };
+    for (let v = row.v; v < MIGRATIONS.length; v++) {
+      await db.exec(toPgDdl(MIGRATIONS[v]) + "\n" + (PG_EXTRA[v] ?? ""));
+      await db.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)").run(v + 1, nowIso());
+    }
+  })();
 }
 
 export const nowIso = () => new Date().toISOString();
