@@ -61,7 +61,8 @@ to main (and keep feat/client-enhancements-v2 in sync).
 ## Latest changes (Nov 30, evening)
 - Website top menu: **"Our Services" bold, teal, stethoscope icon, soft outline** on every page (`website/src/components/navbar.tsx`); bold in the mobile menu too.
 - Billing **Detailed Physiotherapy Bill PDF: exactly 15 dates per page** (`ROWS_PER_PAGE` in `buildDetailedBillPdfDoc`, `billing-desktop/src/pdf.ts`); 16–30 on page 2, etc. Clinic title + continued strip + column header on every page; totals/signature after the last row.
-- **Pending:** doctor photo (user to resend; goes in `doctor.photo` in `website/src/content/clinic.ts`, file under `website/public/images/`). **Open decision:** client wants to use billing on his phone with real data: the GitHub Pages demo keeps data only in the browser tab (sessionStorage) and is public, so it cannot simply be "made live". Options presented to user: clinic laptop over Wi-Fi / phone-only storage / hosted online with login.
+- Removed the small grey lead sentence under "Why choose Namma Physiotherapy Centre?" (client request).
+- **Pending:** doctor photo (pasted in chat but no file reached the session; user to upload to `website/public/images/dr-sunil-kumar.jpg` on the branch via GitHub; goes in `doctor.photo` in `website/src/content/clinic.ts`, file under `website/public/images/`). **Open decision:** client wants to use billing on his phone with real data: the GitHub Pages demo keeps data only in the browser tab (sessionStorage) and is public, so it cannot simply be "made live". Options presented to user: clinic laptop over Wi-Fi / phone-only storage / hosted online with login.
 
 ## Changes (Nov 30): Google reviews, Option A (official, free Business Profile API)
 - Client chose **Option A only** (no Takeout import, no paid widgets/scrapers). The Business Profile API is free (Google: "available to registered users at no charge"); it needs Google's access approval (~14 days) + owner OAuth connect.

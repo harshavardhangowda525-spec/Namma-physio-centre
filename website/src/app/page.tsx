@@ -211,7 +211,6 @@ export default async function HomePage() {
                 Why choose <span className="text-gradient">{clinic.name}?</span>
               </>
             }
-            lead="Structured, patient-centered care grounded in clinical assessment, scientific evidence and individualized rehabilitation planning."
           />
         </Reveal>
 
