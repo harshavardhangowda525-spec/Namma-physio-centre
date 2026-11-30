@@ -205,7 +205,6 @@ export default async function HomePage() {
       <section className="container-px py-24 sm:py-32">
         <Reveal>
           <SectionHeading
-            eyebrow="Why Namma Physiotherapy Centre"
             title={
               <>
                 Why choose <span className="text-gradient">{clinic.name}?</span>
