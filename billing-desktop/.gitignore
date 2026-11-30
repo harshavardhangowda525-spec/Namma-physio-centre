@@ -8,3 +8,4 @@ data-dev
 *.db
 *.db-wal
 *.db-shm
+dist-api/
