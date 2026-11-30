@@ -90,3 +90,18 @@ Then redeploy the website.
 - **Connect works but no reviews appear / error 403**: API access (Step 2) isn't approved yet, or the "Google My Business API" isn't enabled (Step 3).
 - **"Google did not return a refresh token"**: open <https://myaccount.google.com/permissions>, remove "Namma Physio Website", then click Connect again.
 - **Stopped syncing after ~7 days**: the consent screen is still in "Testing". Publish it (Step 4.1), then Connect again.
+
+---
+
+## Quick version used with the client (Nov 30): Manager route, no client password needed
+
+0. **Client** adds the developer's Gmail as **Manager**: Google Maps app → profile photo → Your Business Profile → ⋮ → Business Profile settings → People and access → Add → email → Manager → Invite. Developer accepts the email and confirms at business.google.com.
+1. Developer creates the Cloud project with **their own** Gmail; copies the Project number.
+2. Access request: <https://support.google.com/business/contact/api_default> → click the blue **"Apply for Google Business Profile API access"** button (not the Submit button). Blank area means the account isn't a manager yet, or try Incognito.
+3. Enable: My Business Account Management API, My Business Business Information API, **Gmail API**, **Google Calendar API** (optional), and Google My Business API after approval.
+4. OAuth consent: External, **Publish → In production**. Web client with **three** redirect URIs:
+   - `https://namma-physio-centre-psi.vercel.app/api/admin/google-reviews/callback`
+   - `https://namma-physio-centre-psi.vercel.app/api/admin/gmail/callback`
+   - `https://namma-physio-centre-psi.vercel.app/api/admin/calendar/callback`
+5. Vercel: add `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` (Sensitive), Production, then Redeploy. (`OAUTH_TOKEN_ENCRYPTION_KEY` and `CRON_SECRET` were already added Nov 30.)
+6. /admin: **Connect Gmail** must be done by whoever can sign in to the clinic Gmail (Smilewithsidhu2008@gmail.com), once. **Connect Google Business Profile** with the developer's Manager Gmail after Google approves.
