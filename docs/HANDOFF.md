@@ -58,7 +58,12 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Nov 30): Google reviews, Option A (official, free Business Profile API)
+## Latest changes (Nov 30, evening)
+- Website top menu: **"Our Services" bold, teal, stethoscope icon, soft outline** on every page (`website/src/components/navbar.tsx`); bold in the mobile menu too.
+- Billing **Detailed Physiotherapy Bill PDF: exactly 15 dates per page** (`ROWS_PER_PAGE` in `buildDetailedBillPdfDoc`, `billing-desktop/src/pdf.ts`); 16–30 on page 2, etc. Clinic title + continued strip + column header on every page; totals/signature after the last row.
+- **Pending:** doctor photo (user to resend; goes in `doctor.photo` in `website/src/content/clinic.ts`, file under `website/public/images/`). **Open decision:** client wants to use billing on his phone with real data: the GitHub Pages demo keeps data only in the browser tab (sessionStorage) and is public, so it cannot simply be "made live". Options presented to user: clinic laptop over Wi-Fi / phone-only storage / hosted online with login.
+
+## Changes (Nov 30): Google reviews, Option A (official, free Business Profile API)
 - Client chose **Option A only** (no Takeout import, no paid widgets/scrapers). The Business Profile API is free (Google: "available to registered users at no charge"); it needs Google's access approval (~14 days) + owner OAuth connect.
 - Client/developer guide: **`docs/GOOGLE-REVIEWS-SETUP.md`** (Cloud project → access request form → enable APIs → OAuth consent *In production* + web client with redirect `https://namma-physio-centre-psi.vercel.app/api/admin/google-reviews/callback` → Vercel env vars → owner clicks Connect in /admin).
 - Fixes so the sync works at full scale: `/` and `/reviews` were static (built once), now `revalidate = 3600` + `revalidatePath` after each successful sync; batched `unnest` upsert in `saveSyncedGoogleReviews` (db.ts) instead of 469 sequential inserts; `maxDuration = 60` on cron + OAuth callback; `cleanGbpComment()` keeps Google's English translation instead of dropping "(Translated by Google)" reviews; homepage carousel limited to newest 24 (all reviews browsable on /reviews).

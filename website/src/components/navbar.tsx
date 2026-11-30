@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "motion/react";
-import { CalendarCheck, Menu, Phone, X } from "lucide-react";
+import { CalendarCheck, Menu, Phone, Stethoscope, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Logo, buttonClass } from "./ui";
 import { Magnetic } from "./motion";
@@ -142,15 +142,22 @@ export function Navbar() {
             <ul className="flex items-center justify-between gap-2">
               {navLinks.map((l) => {
                 const active = isActive(l.href);
+                // Client request: "Our Services" stands out — bold, teal, with a soft outline even when not on that page
+                const featured = l.href === "/services";
                 return (
                   <li key={l.href}>
                     <Link
                       href={l.href}
                       aria-current={active ? "page" : undefined}
-                      className={`relative inline-flex items-center rounded-full px-5 py-2.5 text-[16.5px] font-medium tracking-[0.005em] xl:px-6 transition-colors ${
-                        active ? "font-semibold text-teal-800" : "text-navy-800 hover:text-teal-700"
+                      className={`relative inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-[16.5px] tracking-[0.005em] xl:px-6 transition-colors ${
+                        featured
+                          ? `font-bold text-teal-800 hover:text-teal-900 ${active ? "" : "ring-1 ring-teal-300/80 bg-white/70 hover:bg-teal-50"}`
+                          : active
+                            ? "font-semibold text-teal-800"
+                            : "font-medium text-navy-800 hover:text-teal-700"
                       }`}
                     >
+                      {featured && <Stethoscope className="h-4 w-4 text-teal-600" aria-hidden />}
                       {active && (
                         <motion.span
                           layoutId="nav-pill"
@@ -195,8 +202,8 @@ export function Navbar() {
                     href={l.href}
                     aria-current={isActive(l.href) ? "page" : undefined}
                     className={`block rounded-2xl px-4 py-3 font-display text-2xl sm:text-3xl ${
-                      isActive(l.href) ? "bg-teal-50 text-teal-700" : "text-navy-900"
-                    }`}
+                      isActive(l.href) ? "bg-teal-50 text-teal-700" : l.href === "/services" ? "text-teal-800" : "text-navy-900"
+                    } ${l.href === "/services" ? "font-bold" : ""}`}
                   >
                     {l.label}
                   </Link>

@@ -815,13 +815,17 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
 
   drawSessionHeader();
 
-  // Session rows with automatic page breaks and repeated headers
+  // Session rows: exactly 15 dates per page (client requirement). Dates 16–30 go on page 2, 31–45 on page 3, etc.
+  // A page also breaks early if very long "Particulars" text would run off the sheet.
+  const ROWS_PER_PAGE = 15;
   const bottomLimit = pageH - 22;
+  let rowsOnPage = 0;
   sessions.forEach((row, idx) => {
     const partLines = doc.splitTextToSize(cleanText(row.particulars || "Physiotherapy Charges"), wPart - 4) as string[];
     const rh = Math.max(7.2, partLines.length * 4.8 + 2.4);
 
-    if (y + rh > bottomLimit) {
+    if (rowsOnPage >= ROWS_PER_PAGE || y + rh > bottomLimit) {
+      rowsOnPage = 0;
       startContinuationPage();
       drawSessionHeader();
     }
@@ -841,6 +845,7 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
     doc.text(partLines, xPart + 2, y + 5);
     doc.text(formatRupeeNumber(row.amount, false), rightX - 2.2, y + 5, { align: "right" });
     y += rh;
+    rowsOnPage += 1;
   });
 
   // Ensure Totals + Amount in Words fit cleanly without orphan split
