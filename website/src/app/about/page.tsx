@@ -78,6 +78,8 @@ export default function AboutPage() {
                     className="h-full w-full"
                     priority
                     label="Authentic portrait of Dr. Sunil Kumar · to be supplied"
+                objectPosition="50% 22%"
+                sizes="(min-width: 1024px) 34vw, 100vw"
                   />
                 </MaskReveal>
               </Parallax>

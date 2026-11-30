@@ -24,6 +24,7 @@ export function Media({
   sizes = "(min-width: 1024px) 50vw, 100vw",
   showBadge = true,
   badgeTop = false,
+  objectPosition,
 }: {
   src?: string | null;
   alt: string;
@@ -35,11 +36,13 @@ export function Media({
   sizes?: string;
   showBadge?: boolean;
   badgeTop?: boolean;
+  /** CSS object-position for real photos, e.g. "50% 18%" to keep a face in frame. */
+  objectPosition?: string;
 }) {
   if (src) {
     return (
       <div className={`relative overflow-hidden ${className}`}>
-        <Image src={src} alt={alt} fill sizes={sizes} priority={priority} className="object-cover" />
+        <Image src={src} alt={alt} fill sizes={sizes} priority={priority} className="object-cover" style={objectPosition ? { objectPosition } : undefined} />
       </div>
     );
   }

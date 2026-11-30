@@ -114,7 +114,8 @@ export const doctor = {
       detail: "Plain-language explanations, structured home exercise programs and regular reassessment as mobility improves.",
     },
   ],
-  photo: null as string | null, // e.g. "/images/sunil-kumar.jpg" once authentic clinic portrait is supplied
+  /** Authentic portrait supplied by the clinic (Nov 30, 2026). */
+  photo: "/images/dr-sunil-kumar.jpg" as string | null,
 };
 
 export const developerAttribution = {

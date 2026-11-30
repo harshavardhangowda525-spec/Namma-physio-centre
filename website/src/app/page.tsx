@@ -307,6 +307,8 @@ export default async function HomePage() {
                 variant={2}
                 className="h-full w-full"
                 label="Authentic clinic portrait · to be supplied"
+                objectPosition="50% 22%"
+                sizes="(min-width: 1024px) 34vw, 100vw"
               />
             </MaskReveal>
           </Parallax>
