@@ -757,11 +757,22 @@ export async function saveSyncedGoogleReviews(opts: {
 
   await ensureSchema();
   if (opts.provider === "google-gbp") {
-    // Upsert all current GBP reviews and prune reviews deleted on Google Business Profile
-    for (const r of opts.reviews) {
+    // Upsert all current GBP reviews in batches (469+ reviews in a handful of round trips),
+    // then prune reviews deleted on Google Business Profile
+    for (let i = 0; i < opts.reviews.length; i += 100) {
+      const chunk = opts.reviews.slice(i, i + 100);
       await sql`
         INSERT INTO imported_reviews (id, author, author_photo, author_url, rating, review_date, text, source_note, sync_source, updated_at)
-        VALUES (${r.id}, ${r.author}, ${r.authorPhoto ?? null}, ${r.authorUrl ?? null}, ${r.rating}, ${r.date}, ${r.text}, 'Google Business Profile API sync', 'google-gbp', now())
+        SELECT u.id, u.author, u.author_photo, u.author_url, u.rating, u.review_date, u.text, 'Google Business Profile API sync', 'google-gbp', now()
+        FROM unnest(
+          ${chunk.map((r) => r.id)}::text[],
+          ${chunk.map((r) => r.author)}::text[],
+          ${chunk.map((r) => r.authorPhoto ?? null)}::text[],
+          ${chunk.map((r) => r.authorUrl ?? null)}::text[],
+          ${chunk.map((r) => r.rating)}::smallint[],
+          ${chunk.map((r) => r.date)}::date[],
+          ${chunk.map((r) => r.text)}::text[]
+        ) AS u(id, author, author_photo, author_url, rating, review_date, text)
         ON CONFLICT (id) DO UPDATE SET
           author = EXCLUDED.author,
           author_photo = EXCLUDED.author_photo,
@@ -769,6 +780,7 @@ export async function saveSyncedGoogleReviews(opts: {
           rating = EXCLUDED.rating,
           review_date = EXCLUDED.review_date,
           text = EXCLUDED.text,
+          sync_source = 'google-gbp',
           updated_at = now()`;
     }
     if (opts.replaceAllFromSource) {

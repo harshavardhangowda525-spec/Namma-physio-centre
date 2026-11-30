@@ -14,6 +14,9 @@ export const metadata: Metadata = {
   alternates: { canonical: "/reviews" },
 };
 
+/** Re-render at most hourly so newly synced Google reviews appear without a redeploy. */
+export const revalidate = 3600;
+
 export default async function ReviewsPage() {
   const data = await getReviews();
   const hasReviews = data.reviews.length > 0;

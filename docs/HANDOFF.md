@@ -58,7 +58,14 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Nov 29)
+## Latest changes (Nov 30): Google reviews, Option A (official, free Business Profile API)
+- Client chose **Option A only** (no Takeout import, no paid widgets/scrapers). The Business Profile API is free (Google: "available to registered users at no charge"); it needs Google's access approval (~14 days) + owner OAuth connect.
+- Client/developer guide: **`docs/GOOGLE-REVIEWS-SETUP.md`** (Cloud project → access request form → enable APIs → OAuth consent *In production* + web client with redirect `https://namma-physio-centre-psi.vercel.app/api/admin/google-reviews/callback` → Vercel env vars → owner clicks Connect in /admin).
+- Fixes so the sync works at full scale: `/` and `/reviews` were static (built once), now `revalidate = 3600` + `revalidatePath` after each successful sync; batched `unnest` upsert in `saveSyncedGoogleReviews` (db.ts) instead of 469 sequential inserts; `maxDuration = 60` on cron + OAuth callback; `cleanGbpComment()` keeps Google's English translation instead of dropping "(Translated by Google)" reviews; homepage carousel limited to newest 24 (all reviews browsable on /reviews).
+- **Missing Vercel env vars (as of Nov 30):** `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (from client's Cloud project), `OAUTH_TOKEN_ENCRYPTION_KEY` (64 hex), `CRON_SECRET`. Present: ADMIN_PASSWORD_HASH, ADMIN_SESSION_SECRET, DATABASE_URL, NEXT_PUBLIC_SITE_URL.
+- Next: client submits the access request + creates the OAuth client; add env vars; redeploy; owner connects in /admin; verify reviews appear.
+
+## Earlier changes (Nov 29)
 - **Top menu bar bigger & broader** (client asked for the "Our Services" wording at the top to be broader): `website/src/components/navbar.tsx` desktop menu now 16.5px text, larger pills (`px-5 py-2.5`, `xl:px-6`), items spread across the full header width (`justify-between`). Wide service cards kept (client confirmed).
 - **Billing app is phone-friendly** (Dr. Sunil uses it on his phone; desktop/laptop layout from `lg` up is unchanged). Waiting for the client's feedback on convenience.
   - `src/layout.tsx`: phone bottom tab bar (Home · Patients · Bills · Appointments · More = drawer), round "+" quick-create button with a bottom sheet (new invoice / detailed bill / patient / appointment; `/appointments?new=1` opens the form), compact demo banner, account initial instead of "Menu".

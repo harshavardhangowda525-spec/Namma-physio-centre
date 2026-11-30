@@ -4,6 +4,9 @@ import { syncGoogleReviewsNow } from "@/lib/reviews";
 
 export const runtime = "nodejs";
 
+/** A full sync of ~500 reviews needs more than the default function time. */
+export const maxDuration = 60;
+
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
   const auth = req.headers.get("authorization");

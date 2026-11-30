@@ -1,4 +1,5 @@
 import "server-only";
+import { revalidatePath } from "next/cache";
 import { clinic } from "@/content/clinic";
 import type { Review } from "@/content/reviews";
 import { decrypt, encrypt, oauthEncryptionConfigured } from "./crypto";
@@ -14,6 +15,16 @@ import {
 } from "./db";
 
 const GBP_PROVIDER = "google-business-reviews";
+
+/** Rebuild the pages that show reviews so a fresh sync appears straight away. */
+function refreshReviewPages() {
+  try {
+    revalidatePath("/");
+    revalidatePath("/reviews");
+  } catch {
+    // revalidatePath is unavailable outside a request (e.g. scripts); pages still refresh hourly
+  }
+}
 const GBP_SCOPE = "https://www.googleapis.com/auth/business.manage";
 const SYNC_INTERVAL_MS = 8 * 60 * 60 * 1000; // 8 hours (within 6–12h target)
 
@@ -156,6 +167,26 @@ async function resolveGbpLocation(accessToken: string, existing?: string | null)
 }
 
 /**
+ * Google returns non-English reviews as "(Translated by Google) <English>\n\n(Original)\n<original>"
+ * or "<original>\n\n(Translated by Google)\n<English>". Keep the English text for this English site;
+ * fall back to whatever text exists so no review is silently dropped.
+ */
+export function cleanGbpComment(raw: string | null | undefined): string {
+  const c = (raw ?? "").trim();
+  if (!c) return "";
+  const TR = /\(Translated by Google\)/i;
+  const OR = /\(Original\)/i;
+  if (!TR.test(c)) return c;
+  if (/^\(Translated by Google\)/i.test(c)) {
+    const body = c.replace(TR, "");
+    const english = body.split(OR)[0].trim();
+    return english || body.replace(OR, "").trim();
+  }
+  const [before, after] = c.split(TR);
+  return (after ?? "").trim() || before.trim();
+}
+
+/**
  * Synchronizes authentic reviews via Google Business Profile API (paginated, handles
  * new, edited, and deleted reviews) when authorized, or refreshes rating/count via Places API.
  */
@@ -204,9 +235,7 @@ export async function syncGoogleReviewsNow(): Promise<{
         if (typeof data.totalReviewCount === "number") totalReviewCount = data.totalReviewCount;
 
         for (const r of data.reviews ?? []) {
-          const cleanComment = (r.comment ?? "")
-            .replace(/\s*\(Translated by Google\)[\s\S]*$/i, "")
-            .trim();
+          const cleanComment = cleanGbpComment(r.comment);
           if (!cleanComment) continue;
           collected.push({
             id: `gbp:${r.reviewId}`,
@@ -231,6 +260,7 @@ export async function syncGoogleReviewsNow(): Promise<{
         replaceAllFromSource: !pageToken,
       });
 
+      refreshReviewPages();
       return { ok: true, provider: "google-gbp", syncedCount: collected.length };
     } catch (e) {
       const msg = (e as Error).message || "GBP sync failed";

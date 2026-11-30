@@ -3,6 +3,9 @@ import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/admin-auth";
 import { exchangeGbpCode, syncGoogleReviewsNow } from "@/lib/reviews";
 
+/** A full sync of ~500 reviews needs more than the default function time. */
+export const maxDuration = 60;
+
 export async function GET(req: Request) {
   if (!(await isAdmin())) return NextResponse.redirect(new URL("/admin/login", req.url));
   const url = new URL(req.url);

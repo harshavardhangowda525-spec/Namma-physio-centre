@@ -66,6 +66,9 @@ const evidenceHighlights = [
   { icon: Activity, label: "Patient education and recovery guidance" },
 ];
 
+/** Re-render at most hourly so newly synced Google reviews appear without a redeploy. */
+export const revalidate = 3600;
+
 export default async function HomePage() {
   const data = await getReviews();
 
@@ -388,7 +391,7 @@ export default async function HomePage() {
             </Reveal>
           </div>
           <div className="mt-14 text-ink">
-            <ReviewsCarousel reviews={data.reviews} highlights={reviewHighlights} mapsUrl={data.mapsUrl} />
+            <ReviewsCarousel reviews={data.reviews.slice(0, 24)} highlights={reviewHighlights} mapsUrl={data.mapsUrl} />
           </div>
         </div>
       </section>
