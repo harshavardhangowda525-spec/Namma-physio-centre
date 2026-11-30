@@ -65,6 +65,7 @@ to main (and keep feat/client-enhancements-v2 in sync).
 - **Online security:** host + origin checks against `NPB_PUBLIC_ORIGIN`, HSTS, Secure/HttpOnly/SameSite=Strict cookie, first-run admin setup requires `NPB_SETUP_CODE`, signatures/sync token AES-256-GCM (`aesSecretStore`).
 - **Backups (`server/backup.ts`, Settings → Backups):** JSON export of all tables; "Download backup file"; automatic daily snapshot via Vercel cron `/api/cron/daily` (21:30 UTC = 3:00 AM IST, also syncs website bookings if connected), newest 30 kept in `backup_snapshots`; restore from snapshot or uploaded file (safety snapshot first; clears sessions).
 - Tests: 50/50 on PGlite. Sandbox can't reach Neon on 5432, so the live Neon path is verified on Vercel.
+- **LIVE (Nov 30):** https://namma-physio-billing.vercel.app (function in `sin1`; server bundled by `scripts/build-api.mjs` → `dist-api/app.mjs`, entry `api/index.js`). Verified live: setup code enforced, foreign origin 403, cron needs secret, daily job wrote snapshot #1 to Neon, HSTS on. **Next:** owner creates the admin account with the one-time setup code (code is in Vercel env `NPB_SETUP_CODE`, given to the user in chat; not in git), then adds services/prices in Settings, and optionally connects website booking sync (Settings → Appointment Inquiries).
 
 ## Changes (Nov 30, evening)
 - Website top menu: **"Our Services" bold, teal, stethoscope icon, soft outline** on every page (`website/src/components/navbar.tsx`); bold in the mobile menu too.
