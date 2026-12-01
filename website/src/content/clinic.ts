@@ -115,7 +115,7 @@ export const doctor = {
     },
   ],
   /** Authentic portrait supplied by the clinic (Nov 30, 2026). */
-  photo: "/images/dr-sunil-kumar.jpg" as string | null,
+  photo: "/images/dr-sunil-kumar-coat.jpg" as string | null,
 };
 
 export const developerAttribution = {
