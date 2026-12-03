@@ -173,7 +173,7 @@ export function DashboardPage() {
             {data.financial ? (
               <>
                 <Stat label="Today's collections" value={money(data.todayCollected)} sub={`Billed today ${money(data.todayBilled)}`} icon={IndianRupee} onClick={() => nav("/reports")} />
-                <Stat label="Pending payments" value={money(data.outstanding?.s)} sub={`${data.outstanding?.c ?? 0} unpaid or part-paid invoices`} icon={AlertCircle} onClick={() => nav("/invoices?status=outstanding")} />
+                <Stat label="Outstanding payments" value={money(data.outstanding?.s)} sub={`${data.outstanding?.c ?? 0} unpaid or part-paid invoices`} icon={AlertCircle} onClick={() => nav("/reports?tab=outstanding")} />
                 <Stat label="Today's appointments" value={String(data.todayAppointments)} sub="Clinic & home sessions scheduled" icon={CalendarDays} onClick={() => nav("/appointments")} />
                 <Stat label="Total patients" value={String(data.totalPatients)} sub="Active clinic records" icon={Users} onClick={() => nav("/patients")} />
               </>

@@ -72,14 +72,14 @@ export function coreRoutes(ctx: Ctx) {
     const where = q ? "WHERE p.name LIKE @like OR p.phone LIKE @like OR p.patient_code LIKE @like OR p.email LIKE @like" : "";
     const rows = (await ctx.db
       .prepare(
-        `SELECT p.*, COALESCE(SUM(CASE WHEN i.status != 'void' THEN i.total - i.paid END), 0) AS outstanding,
-                MAX(i.invoice_date) AS last_invoice
+        `SELECT p.*, COALESCE(SUM(CASE WHEN i.status IN ('unpaid', 'partial') THEN i.total - i.paid ELSE 0 END), 0) AS outstanding,
+                MAX(CASE WHEN i.status != 'void' THEN i.invoice_date END) AS last_invoice
          FROM patients p LEFT JOIN invoices i ON i.patient_id = p.id ${where}
          GROUP BY p.id ORDER BY p.updated_at DESC LIMIT @limit OFFSET @offset`,
       )
       .all({ like, limit, offset })) as Record<string, unknown>[];
-    const total = ((await ctx.db.prepare(`SELECT COUNT(*) c FROM patients p ${where}`).get(q ? { like } : {})) as { c: number }).c;
-    res.json({ total, items: rows.map((p) => ({ ...patientRow(p), outstanding: p.outstanding, lastInvoice: p.last_invoice })) });
+    const total = Number(((await ctx.db.prepare(`SELECT COUNT(*) c FROM patients p ${where}`).get(q ? { like } : {})) as { c: number }).c);
+    res.json({ total, items: rows.map((p) => ({ ...patientRow(p), outstanding: Number(p.outstanding ?? 0), lastInvoice: p.last_invoice ?? null })) });
   });
 
   r.get("/patients/:id", requirePerm("patients.read"), async (req, res) => {
@@ -91,9 +91,23 @@ export function coreRoutes(ctx: Ctx) {
       .all(p.id));
     const appointments = (await ctx.db.prepare("SELECT * FROM appointments WHERE patient_id = ? ORDER BY date DESC, time DESC").all(p.id));
     const totals = (await ctx.db
-      .prepare("SELECT COALESCE(SUM(total),0) billed, COALESCE(SUM(paid),0) paid FROM invoices WHERE patient_id = ? AND status != 'void'")
-      .get(p.id)) as { billed: number; paid: number };
-    res.json({ patient: patientRow(p), invoices, payments, appointments, totals: { ...totals, outstanding: totals.billed - totals.paid } });
+      .prepare(
+        `SELECT COALESCE(SUM(total),0) billed, COALESCE(SUM(paid),0) paid,
+                COALESCE(SUM(CASE WHEN status IN ('unpaid','partial') THEN total - paid ELSE 0 END), 0) outstanding
+         FROM invoices WHERE patient_id = ? AND status != 'void'`,
+      )
+      .get(p.id)) as { billed: number; paid: number; outstanding: number };
+    res.json({
+      patient: patientRow(p),
+      invoices,
+      payments,
+      appointments,
+      totals: {
+        billed: Number(totals.billed ?? 0),
+        paid: Number(totals.paid ?? 0),
+        outstanding: Number(totals.outstanding ?? 0),
+      },
+    });
   });
 
   r.post("/patients", requirePerm("patients.write"), async (req, res) => {
@@ -221,8 +235,9 @@ export function coreRoutes(ctx: Ctx) {
     discount: z.number().int().min(0),
     taxRateBp: z.number().int().min(0).max(5000),
   });
-  const invoiceSchema = z.object({
-    patientId: z.number().int().positive(),
+  const invoiceCreateSchema = z.object({
+    patientId: z.number().int().positive().optional(),
+    newPatient: patientSchema.optional(),
     invoiceDate: dateStr,
     items: z.array(itemSchema).min(1, "Add at least one service").max(50),
     notes: optStr(1000),
@@ -230,6 +245,12 @@ export function coreRoutes(ctx: Ctx) {
       .object({ amount: z.number().int().positive(), method: z.string().min(1).max(40), reference: optStr(80), paidOn: dateStr })
       .optional()
       .nullable(),
+  });
+  const invoiceUpdateSchema = z.object({
+    patientId: z.number().int().positive(),
+    invoiceDate: dateStr,
+    items: z.array(itemSchema).min(1, "Add at least one service").max(50),
+    notes: optStr(1000),
   });
 
   async function computeItems(items: z.infer<typeof itemSchema>[]) {
@@ -290,17 +311,29 @@ export function coreRoutes(ctx: Ctx) {
       params.to = to;
     }
     const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
-    const items = (await ctx.db
+    const items = ((await ctx.db
       .prepare(
-        `SELECT i.id, i.invoice_no, i.invoice_date, i.total, i.paid, i.status, p.name AS patient_name, p.patient_code, p.id AS patient_id
+        `SELECT i.id, i.invoice_no, i.invoice_date, i.total, i.paid,
+                CASE WHEN i.status = 'void' THEN 0 ELSE GREATEST(0, i.total - i.paid) END AS balance,
+                i.status, p.name AS patient_name, p.patient_code, p.id AS patient_id
          FROM invoices i JOIN patients p ON p.id = i.patient_id ${where} ORDER BY i.invoice_date DESC, i.id DESC LIMIT @limit OFFSET @offset`,
       )
-      .all(params));
+      .all(params)) as Record<string, unknown>[]).map((r) => ({
+      ...r,
+      total: Number(r.total ?? 0),
+      paid: Number(r.paid ?? 0),
+      balance: Number(r.balance ?? 0),
+    }));
     const { limit: _l, offset: _o, ...countParams } = params;
     void _l;
     void _o;
-    const total = ((await ctx.db.prepare(`SELECT COUNT(*) c FROM invoices i JOIN patients p ON p.id = i.patient_id ${where}`).get(countParams)) as { c: number }).c;
-    res.json({ total, items });
+    const summary = (await ctx.db
+      .prepare(
+        `SELECT COUNT(*) c, COALESCE(SUM(CASE WHEN i.status IN ('unpaid','partial') THEN i.total - i.paid ELSE 0 END), 0) outstanding_total
+         FROM invoices i JOIN patients p ON p.id = i.patient_id ${where}`,
+      )
+      .get(countParams)) as { c: number; outstanding_total: number };
+    res.json({ total: Number(summary.c ?? 0), outstandingTotal: Number(summary.outstanding_total ?? 0), items });
   });
 
   r.get("/invoices/:id", requirePerm("invoices.read"), async (req, res) => {
@@ -320,27 +353,53 @@ export function coreRoutes(ctx: Ctx) {
   });
 
   r.post("/invoices", requirePerm("invoices.write"), async (req, res) => {
-    const d = invoiceSchema.parse(req.body);
+    const d = invoiceCreateSchema.parse(req.body);
     if (d.payment && !can(req.user!.role, "payments.write")) throw new HttpError(403, "You don't have permission to record payments");
-    const patient = (await ctx.db.prepare("SELECT anonymised_at FROM patients WHERE id = ?").get(d.patientId)) as { anonymised_at: string | null } | undefined;
-    if (!patient) throw new HttpError(400, "Choose a patient");
-    if (patient.anonymised_at) throw new HttpError(409, "Cannot bill an anonymised patient record");
+    if (!d.patientId && !d.newPatient) throw new HttpError(400, "Choose a patient or enter a new patient's name");
+    if (!d.patientId && d.newPatient && !can(req.user!.role, "patients.write")) {
+      throw new HttpError(403, "You don't have permission to register new patients");
+    }
+
+    if (d.patientId) {
+      const patient = (await ctx.db.prepare("SELECT anonymised_at FROM patients WHERE id = ?").get(d.patientId)) as { anonymised_at: string | null } | undefined;
+      if (!patient) throw new HttpError(400, "Choose a patient");
+      if (patient.anonymised_at) throw new HttpError(409, "Cannot bill an anonymised patient record");
+    }
+
     const t = (await computeItems(d.items));
     const out = (await ctx.db.transaction(async () => {
+      let resolvedPatientId = d.patientId!;
+      let createdPatientCode: string | null = null;
+      if (!resolvedPatientId && d.newPatient) {
+        const np = d.newPatient;
+        const code = `NPC-P-${String((await nextSeq(ctx.db, "seq:patient"))).padStart(5, "0")}`;
+        const pInfo = (await ctx.db
+          .prepare(
+            `INSERT INTO patients (patient_code, name, phone, email, gender, date_of_birth, address, emergency_contact, admin_notes, consent_recorded_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(code, np.name, np.phone, np.email, np.gender, np.dateOfBirth, np.address, np.emergencyContact, np.adminNotes, np.consentRecorded !== false ? nowIso() : null));
+        resolvedPatientId = Number(pInfo.lastInsertRowid);
+        createdPatientCode = code;
+      }
+
       const invoiceNo = (await nextDocNumber(ctx.db, "invoice", d.invoiceDate));
       const info = (await ctx.db
         .prepare(
           `INSERT INTO invoices (invoice_no, patient_id, invoice_date, subtotal, discount_total, tax_total, total, paid, status, notes, created_by)
            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
         )
-        .run(invoiceNo, d.patientId, d.invoiceDate, t.subtotal, t.discountTotal, t.taxTotal, t.total, paymentStatus(t.total, 0), d.notes, req.user!.id));
+        .run(invoiceNo, resolvedPatientId, d.invoiceDate, t.subtotal, t.discountTotal, t.taxTotal, t.total, paymentStatus(t.total, 0), d.notes, req.user!.id));
       const invoiceId = Number(info.lastInsertRowid);
       (await writeItems(invoiceId, t.lines));
       let receipt: { id: number; receiptNo: string } | null = null;
       if (d.payment) receipt = (await addPayment(invoiceId, { ...d.payment, reference: d.payment.reference ?? null }, req.user!.id));
-      (await ctx.db.prepare("UPDATE patients SET updated_at = ? WHERE id = ?").run(nowIso(), d.patientId));
-      return { id: invoiceId, invoiceNo, receipt };
+      (await ctx.db.prepare("UPDATE patients SET updated_at = ? WHERE id = ?").run(nowIso(), resolvedPatientId));
+      return { id: invoiceId, invoiceNo, patientId: resolvedPatientId, createdPatientCode, receipt };
     })());
+    if (out.createdPatientCode) {
+      (await audit(ctx.db, req.user!, "patient.create", "patient", out.patientId, { code: out.createdPatientCode, via: "invoice" }));
+    }
     (await audit(ctx.db, req.user!, "invoice.create", "invoice", out.id, { invoiceNo: out.invoiceNo, total: t.total }));
     res.status(201).json(out);
   });
@@ -348,7 +407,7 @@ export function coreRoutes(ctx: Ctx) {
   /** Editing is allowed only before any payment is recorded; afterwards void and re-issue. */
   r.put("/invoices/:id", requirePerm("invoices.write"), async (req, res) => {
     const iid = id(req);
-    const d = invoiceSchema.omit({ payment: true }).parse(req.body);
+    const d = invoiceUpdateSchema.parse(req.body);
     const cur = (await ctx.db.prepare("SELECT status, paid, invoice_no FROM invoices WHERE id = ?").get(iid)) as { status: string; paid: number; invoice_no: string } | undefined;
     if (!cur) throw new HttpError(404, "Invoice not found");
     if (cur.status === "void") throw new HttpError(409, "Void invoices cannot be edited");

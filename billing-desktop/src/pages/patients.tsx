@@ -98,31 +98,37 @@ export function PatientsPage() {
         ) : (
           <>
           <MobileList className={loading ? "opacity-60" : ""}>
-            {data?.items.map((p) => (
-              <MobileRow
-                key={p.id}
-                onClick={() => nav(`/patients/${p.id}`)}
-                leading={<span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-teal-50 text-sm font-semibold text-teal-700">{p.name.charAt(0)}</span>}
-                title={p.name}
-                meta={<>{p.patientCode}{p.phone ? ` · ${p.phone}` : ""}</>}
-                right={p.outstanding ? <span className="text-rose-700">{money(p.outstanding)}</span> : undefined}
-                badge={p.outstanding ? <span className="text-[11px] font-medium text-rose-700">due</span> : undefined}
-              />
-            ))}
+            {data?.items.map((p) => {
+              const due = Number(p.outstanding ?? 0);
+              return (
+                <MobileRow
+                  key={p.id}
+                  onClick={() => nav(`/patients/${p.id}`)}
+                  leading={<span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-teal-50 text-sm font-semibold text-teal-700">{p.name.charAt(0)}</span>}
+                  title={p.name}
+                  meta={<>{p.patientCode}{p.phone ? ` · ${p.phone}` : ""}</>}
+                  right={<span className={due > 0 ? "text-rose-700" : "text-muted"}>{money(due)}</span>}
+                  badge={<span className={`text-[11px] font-medium ${due > 0 ? "text-rose-700" : "text-muted"}`}>{due > 0 ? "outstanding" : "settled"}</span>}
+                />
+              );
+            })}
           </MobileList>
           <div className="hidden overflow-x-auto sm:block">
             <table className="table">
               <thead><tr><th>Patient</th><th>ID</th><th>Phone</th><th>Last invoice</th><th className="text-right">Outstanding</th></tr></thead>
               <tbody className={loading ? "opacity-60" : ""}>
-                {data?.items.map((p) => (
+                {data?.items.map((p) => {
+                  const due = Number(p.outstanding ?? 0);
+                  return (
                   <tr key={p.id} className="row-link" onClick={() => nav(`/patients/${p.id}`)}>
                     <td className="font-medium text-navy-900">{p.name}</td>
                     <td className="text-muted">{p.patientCode}</td>
                     <td>{p.phone ?? "—"}</td>
                     <td>{fmtDate(p.lastInvoice)}</td>
-                    <td className={`num text-right ${p.outstanding ? "font-semibold text-rose-700" : "text-muted"}`}>{money(p.outstanding)}</td>
+                    <td className={`num text-right ${due > 0 ? "font-semibold text-rose-700" : "text-muted"}`}>{money(due)}</td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

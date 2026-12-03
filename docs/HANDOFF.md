@@ -1,6 +1,6 @@
 # Handoff: current state & next steps
 
-_Last updated: 2026-11-29 (billing app made phone-friendly; wide service cards; "Dr. Sunil Kumar PT"; clinic title on every detailed bill PDF page). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
+_Last updated: 2026-12-03 (fixed Outstanding payments report crash & mobile/table columns; added instant inline patient registration inside invoice creation; added all 11 website services & clinical conditions to invoice service/custom selector & DB migration v5). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
 
 ## Continuation prompt
 Paste this into a new session (Claude Code, Antigravity, etc.) with the GitHub repo attached:
@@ -58,7 +58,16 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Nov 30, night): billing app goes ONLINE (owner approved)
+## Latest changes (Dec 3): Outstanding payments fix, instant billing patient registration & website service options
+- **Outstanding payments fixed (`src/pages/reports.tsx`, `src/pages/invoices.tsx`, `src/pages/patients.tsx`, `src/pages/dashboard.tsx`, `server/routes/reports.ts`, `server/routes/core.ts`):**
+  - Fixed a React crash on `ReportsPage` where switching to/from the **Outstanding payments** tab rendered the previous tab's payload before the new fetch resolved (`Object.entries(data.buckets)` / `data.totals` threw `TypeError` and blanked the screen). Loaded report payloads are now tagged by `kind: Tab`, deep-linked via `?tab=outstanding`, and rendered with phone-friendly `MobileList`/`MobileRow` cards as well as desktop tables.
+  - Standardized the `Outstanding` column across `InvoicesPage` (including an `Outstanding payments` summary bar and URL `?status=outstanding` sync), `PatientsPage` (mobile + desktop), and `DashboardPage` (`Outstanding payments` KPI card). Hardened Postgres queries to sum strictly `unpaid`/`partial` balances with explicit numeric coercion.
+- **Instant patient registration inside billing (`src/patient-picker.tsx`, `src/pages/invoice-editor.tsx`, `server/routes/core.ts`, `src/demo-backend.ts`):**
+  - Staff no longer need to leave `New invoice` (or `Detailed Bills` / `Appointments`) to add a patient in `Patients` first. Typing a name in `PatientPicker` offers **Register "<Name>" as a new patient right here** (plus a **New patient** button), and `POST /invoices` also accepts `newPatient` directly so even typing a new patient's name and tapping **Create invoice** atomically registers the patient in `patients` (`NPC-P-...`) and creates the invoice in one step.
+- **Website physiotherapy services & conditions under Custom / Service selector (`shared/website-services.ts`, `server/db.ts` Migration v5, `src/pages/invoice-editor.tsx`):**
+  - Seeded all 11 published Namma Physiotherapy Centre website services into `services` (`ON CONFLICT (name) DO NOTHING`, Migration v5) and added a grouped **Website service / patient issue** selector right under **Custom** (and per-service condition picker) in `InvoiceEditorPage` covering every website service and clinical condition (IVDP, spondylosis, frozen shoulder, meniscus injuries, ligament problems, TKR/PKR, neurological conditions, etc.).
+
+## Earlier changes (Nov 30, night): billing app goes ONLINE (owner approved)
 - **Why:** Dr. Sunil uses billing on his phone; the GitHub Pages link is only a demo (sessionStorage, public). Chosen: free Vercel + Neon, one system for phone and laptop (desktop version retired for day-to-day use).
 - **Infra:** Neon project `namma-physio-billing` (id `sparkling-glitter-84286325`, region **Singapore** `aws-ap-southeast-1`; Mumbai not available on this account), db `billing`. Vercel project `namma-physio-billing` (root `billing-desktop/`), env: `DATABASE_URL`, `NPB_PUBLIC_ORIGIN=https://namma-physio-billing.vercel.app`, `NPB_SECRET_KEY`, `NPB_SETUP_CODE`, `CRON_SECRET`.
 - **Code:** `server/db.ts` rewritten: async adapter (prepare→get/all/run, transaction via AsyncLocalStorage) over `pg` (Neon) or PGlite (local/tests/desktop); SQLite DDL auto-converted (`toPgDdl`), `?`/`@name`→`$n`, LIKE→ILIKE, INSERT returns id. All routes converted with a TS-compiler codemod (every DB call awaited). Reports use `to_char`/date math. Usernames case-insensitive (`lower()` unique index).

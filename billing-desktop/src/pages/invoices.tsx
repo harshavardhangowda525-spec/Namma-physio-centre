@@ -5,7 +5,7 @@ import { get } from "../api";
 import { useAuth } from "../auth";
 import { Button, Empty, FilterBar, MobileList, MobileRow, PageTitle, StatusBadge, fmtDate, money, useLoad } from "../ui";
 
-type Row = { id: number; invoice_no: string; invoice_date: string; total: number; paid: number; status: string; patient_name: string; patient_code: string };
+type Row = { id: number; invoice_no: string; invoice_date: string; total: number; paid: number; balance?: number; status: string; patient_name: string; patient_code: string };
 
 export function InvoicesPage() {
   const { can } = useAuth();
@@ -18,13 +18,18 @@ export function InvoicesPage() {
   const [to, setTo] = useState("");
   const [page, setPage] = useState(0);
   useEffect(() => {
+    setStatus(params.get("status") ?? "");
+    setPage(0);
+  }, [params]);
+  useEffect(() => {
     const t = setTimeout(() => (setDq(q), setPage(0)), 200);
     return () => clearTimeout(t);
   }, [q]);
   const { data, loading } = useLoad(
-    () => get<{ total: number; items: Row[] }>(`/invoices?q=${encodeURIComponent(dq)}&status=${status}&from=${from}&to=${to}&limit=50&offset=${page * 50}`),
+    () => get<{ total: number; outstandingTotal?: number; items: Row[] }>(`/invoices?q=${encodeURIComponent(dq)}&status=${status}&from=${from}&to=${to}&limit=50&offset=${page * 50}`),
     [dq, status, from, to, page],
   );
+  const dueOf = (i: Row) => (i.status === "void" ? 0 : Math.max(0, Number(i.balance ?? Number(i.total) - Number(i.paid))));
   return (
     <div>
       <PageTitle
@@ -62,17 +67,34 @@ export function InvoicesPage() {
           <input className="input sm:!w-40" type="date" value={from} onChange={(e) => (setFrom(e.target.value), setPage(0))} aria-label="From date" />
           <input className="input sm:!w-40" type="date" value={to} onChange={(e) => (setTo(e.target.value), setPage(0))} aria-label="To date" />
         </FilterBar>
+        {data && (status === "outstanding" || (data.outstandingTotal ?? 0) > 0) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-rose-50/50 px-4 py-2.5 text-xs">
+            <span className="font-medium text-navy-900">
+              Outstanding payments across matching invoices:{" "}
+              <strong className="num text-rose-700">{money(data.outstandingTotal ?? data.items.reduce((s, i) => s + dueOf(i), 0))}</strong>
+            </span>
+            {status !== "outstanding" ? (
+              <button type="button" onClick={() => (setStatus("outstanding"), setPage(0))} className="font-semibold text-teal-700 hover:underline">
+                Show only outstanding
+              </button>
+            ) : (
+              <button type="button" onClick={() => (setStatus(""), setPage(0))} className="font-semibold text-teal-700 hover:underline">
+                Show all invoices
+              </button>
+            )}
+          </div>
+        )}
         {data && data.items.length === 0 ? <Empty icon={<FileText className="h-5 w-5" />} title="No invoices found" /> : (
           <>
           <MobileList className={loading ? "opacity-60" : ""}>
             {data?.items.map((i) => {
-              const due = i.status !== "void" ? i.total - i.paid : 0;
+              const due = dueOf(i);
               return (
                 <MobileRow
                   key={i.id}
                   onClick={() => nav(`/invoices/${i.id}`)}
                   title={i.patient_name}
-                  meta={<>{i.invoice_no} · {fmtDate(i.invoice_date)}{due > 0 && <span className="block font-semibold text-rose-700">Balance {money(due)}</span>}</>}
+                  meta={<>{i.invoice_no} · {fmtDate(i.invoice_date)}<span className={`block ${due > 0 ? "font-semibold text-rose-700" : "text-muted"}`}>Outstanding {i.status === "void" ? "—" : money(due)}</span></>}
                   right={money(i.total)}
                   badge={<StatusBadge status={i.status} />}
                 />
@@ -81,18 +103,21 @@ export function InvoicesPage() {
           </MobileList>
           <div className="hidden overflow-x-auto sm:block">
             <table className="table">
-              <thead><tr><th>Invoice</th><th>Date</th><th>Patient</th><th className="text-right">Total</th><th className="text-right">Balance</th><th>Status</th></tr></thead>
+              <thead><tr><th>Invoice</th><th>Date</th><th>Patient</th><th className="text-right">Total</th><th className="text-right">Outstanding</th><th>Status</th></tr></thead>
               <tbody className={loading ? "opacity-60" : ""}>
-                {data?.items.map((i) => (
+                {data?.items.map((i) => {
+                  const due = dueOf(i);
+                  return (
                   <tr key={i.id} className="row-link" onClick={() => nav(`/invoices/${i.id}`)}>
                     <td className="font-medium text-navy-900">{i.invoice_no}</td>
                     <td>{fmtDate(i.invoice_date)}</td>
                     <td>{i.patient_name} <span className="text-xs text-muted">{i.patient_code}</span></td>
                     <td className="num text-right">{money(i.total)}</td>
-                    <td className={`num text-right ${i.status !== "void" && i.total - i.paid > 0 ? "font-semibold text-rose-700" : "text-muted"}`}>{i.status === "void" ? "—" : money(i.total - i.paid)}</td>
+                    <td className={`num text-right ${i.status !== "void" && due > 0 ? "font-semibold text-rose-700" : "text-muted"}`}>{i.status === "void" ? "—" : money(due)}</td>
                     <td><StatusBadge status={i.status} /></td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

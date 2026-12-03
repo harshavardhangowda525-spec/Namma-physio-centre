@@ -13,7 +13,7 @@ import {
 } from "../shared/types";
 import { defaultSettings, type Settings } from "../server/settings";
 
-const STORAGE_KEY = "npb_demo_sandbox_v2";
+const STORAGE_KEY = "npb_demo_sandbox_v3";
 
 type DemoUser = {
   id: number;
@@ -267,6 +267,17 @@ function buildSeedState(): DemoState {
     { id: 8, name: "Home Visit Physiotherapy (JP Nagar & nearby)", default_price: 110000, taxable: 0, active: 1 },
     { id: 9, name: "6-Session Rehabilitation Package", default_price: 390000, taxable: 0, active: 1 },
     { id: 10, name: "10-Session Post-Surgical Rehab Package", default_price: 780000, taxable: 0, active: 1 },
+    { id: 11, name: "Physiotherapy Consultation & Treatment", default_price: 120000, taxable: 0, active: 1 },
+    { id: 12, name: "Back and Neck Pain Physiotherapy", default_price: 120000, taxable: 0, active: 1 },
+    { id: 13, name: "Shoulder Pain Rehabilitation", default_price: 120000, taxable: 0, active: 1 },
+    { id: 14, name: "Knee Injury Rehabilitation", default_price: 120000, taxable: 0, active: 1 },
+    { id: 15, name: "Sports Injury Rehabilitation", default_price: 120000, taxable: 0, active: 1 },
+    { id: 16, name: "Post-Surgical Rehabilitation", default_price: 120000, taxable: 0, active: 1 },
+    { id: 17, name: "Home Visit Physiotherapy", default_price: 120000, taxable: 0, active: 1 },
+    { id: 18, name: "Neurological Rehabilitation", default_price: 120000, taxable: 0, active: 1 },
+    { id: 19, name: "Meniscus Injury Rehabilitation", default_price: 120000, taxable: 0, active: 1 },
+    { id: 20, name: "Knee Replacement Rehabilitation", default_price: 120000, taxable: 0, active: 1 },
+    { id: 21, name: "Joint Pain Management", default_price: 120000, taxable: 0, active: 1 },
   ];
 
   const patients: DemoPatient[] = [
@@ -1128,14 +1139,19 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
       })
       .sort((a, c) => c.invoice_date.localeCompare(a.invoice_date) || c.id - a.id);
 
+    const outstandingTotal = filtered.reduce(
+      (sum, i) => sum + (i.status === "unpaid" || i.status === "partial" ? Math.max(0, i.total - i.paid) : 0),
+      0,
+    );
     const items = filtered.slice(offset, offset + limit).map((i) => {
       const p = st.patients.find((x) => x.id === i.patient_id)!;
+      const balance = i.status === "void" ? 0 : Math.max(0, i.total - i.paid);
       return {
-        id: i.id, invoice_no: i.invoice_no, invoice_date: i.invoice_date, total: i.total, paid: i.paid, status: i.status,
+        id: i.id, invoice_no: i.invoice_no, invoice_date: i.invoice_date, total: i.total, paid: i.paid, balance, status: i.status,
         patient_name: p.name, patient_code: p.patient_code, patient_id: p.id,
       };
     });
-    return { total: filtered.length, items } as T;
+    return { total: filtered.length, outstandingTotal, items } as T;
   }
 
   const invVoidMatch = path.match(/^\/invoices\/(\d+)\/void$/);
@@ -1241,7 +1257,36 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
 
   if (m === "POST" && path === "/invoices") {
     const u = assertPerm(st, "invoices.write");
-    const p = st.patients.find((x) => x.id === Number(b.patientId));
+    const now = new Date().toISOString();
+    let p = b.patientId ? st.patients.find((x) => x.id === Number(b.patientId)) : undefined;
+    let createdPatientCode: string | null = null;
+    if (!p && b.newPatient) {
+      assertPerm(st, "patients.write");
+      const npName = String(b.newPatient.name ?? "").trim();
+      if (npName.length < 2) throw new DemoApiError(400, "Enter the patient's name");
+      st.counters["seq:patient"] = (st.counters["seq:patient"] ?? 10) + 1;
+      const code = `NPC-P-${String(st.counters["seq:patient"]).padStart(5, "0")}`;
+      const newPid = st.patients.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
+      p = {
+        id: newPid,
+        patient_code: code,
+        name: npName,
+        phone: b.newPatient.phone?.trim() || null,
+        email: b.newPatient.email?.trim() || null,
+        gender: b.newPatient.gender?.trim() || null,
+        date_of_birth: b.newPatient.dateOfBirth || null,
+        address: b.newPatient.address?.trim() || null,
+        emergency_contact: b.newPatient.emergencyContact?.trim() || null,
+        admin_notes: b.newPatient.adminNotes?.trim() || null,
+        consent_recorded_at: b.newPatient.consentRecorded !== false ? now : null,
+        anonymised_at: null,
+        created_at: now,
+        updated_at: now,
+      };
+      st.patients.push(p);
+      createdPatientCode = code;
+      logAudit(st, u, "patient.create", "patient", newPid, { code, via: "invoice" });
+    }
     if (!p) throw new DemoApiError(400, "Choose a patient");
     if (p.anonymised_at) throw new DemoApiError(409, "Cannot bill an anonymised patient record");
     const taxOn = st.settings.tax.enabled;
@@ -1249,7 +1294,6 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
     const invoiceDate = String(b.invoiceDate || todayIST());
     const invoiceNo = nextDocNo(st, "invoice", invoiceDate);
     const id = st.invoices.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
-    const now = new Date().toISOString();
 
     let paid = 0;
     let receipt: { id: number; receiptNo: string } | null = null;
@@ -1284,7 +1328,7 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
     p.updated_at = now;
     logAudit(st, u, "invoice.create", "invoice", id, { invoiceNo, total: calc.total });
     saveState(st);
-    return { id, invoiceNo, receipt } as T;
+    return { id, invoiceNo, patientId: p.id, createdPatientCode, receipt } as T;
   }
 
   const payIdMatch = path.match(/^\/payments\/(\d+)$/);

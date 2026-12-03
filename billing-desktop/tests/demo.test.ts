@@ -110,4 +110,25 @@ describe("isolated demo backend", () => {
     await demoApi("POST", "/demo/switch-role", { role: "reception" });
     await expect(demoApi("GET", "/signatures/me")).rejects.toBeInstanceOf(DemoApiError);
   });
+
+  it("supports instant new-patient registration inside POST /invoices, website services, and outstanding reports in demo mode", async () => {
+    resetDemoState();
+    const svcs = await demoApi<{ name: string }[]>("GET", "/services");
+    expect(svcs.some((s) => s.name === "Back and Neck Pain Physiotherapy")).toBe(true);
+
+    const inv = await demoApi<{ id: number; patientId: number; createdPatientCode: string }>("POST", "/invoices", {
+      newPatient: { name: "Instant Billing Patient", phone: "+91 98450 55555", gender: "Female" },
+      invoiceDate: "2026-12-03",
+      items: [{ description: "Knee Injury Rehabilitation — Meniscus injuries", quantity: 1, unitPrice: 120000, discount: 0, taxRateBp: 0 }],
+    });
+    expect(inv.createdPatientCode).toBe("NPC-P-00011");
+
+    const pts = await demoApi<{ total: number; items: { id: number; outstanding: number }[] }>("GET", "/patients?q=Instant Billing");
+    expect(pts.total).toBe(1);
+    expect(pts.items[0].outstanding).toBe(120000);
+
+    const outRep = await demoApi<{ total: number; rows: { id: number; balance: number }[]; buckets: Record<string, number> }>("GET", "/reports/outstanding");
+    expect(outRep.total).toBeGreaterThanOrEqual(120000);
+    expect(outRep.rows.some((r) => r.id === inv.id && r.balance === 120000)).toBe(true);
+  });
 });

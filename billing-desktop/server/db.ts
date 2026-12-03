@@ -472,6 +472,21 @@ const MIGRATIONS: string[] = [
     data TEXT NOT NULL
   );
   `,
+  /* 5 — seed website physiotherapy services into catalogue (non-destructive) */ `
+  INSERT INTO services (name, default_price, taxable, active) VALUES
+    ('Physiotherapy Consultation & Treatment', 120000, 0, 1),
+    ('Back and Neck Pain Physiotherapy', 120000, 0, 1),
+    ('Shoulder Pain Rehabilitation', 120000, 0, 1),
+    ('Knee Injury Rehabilitation', 120000, 0, 1),
+    ('Sports Injury Rehabilitation', 120000, 0, 1),
+    ('Post-Surgical Rehabilitation', 120000, 0, 1),
+    ('Home Visit Physiotherapy', 120000, 0, 1),
+    ('Neurological Rehabilitation', 120000, 0, 1),
+    ('Meniscus Injury Rehabilitation', 120000, 0, 1),
+    ('Knee Replacement Rehabilitation', 120000, 0, 1),
+    ('Joint Pain Management', 120000, 0, 1)
+  ON CONFLICT (name) DO NOTHING;
+  `,
 ];
 
 

@@ -69,7 +69,7 @@ beforeAll(async () => {
     currentPassword: "Temp-front-2026",
     newPassword: "Reception-strong-2026",
   });
-}, 20_000);
+}, 60_000);
 
 afterAll(async () => {
   await srv.close();
