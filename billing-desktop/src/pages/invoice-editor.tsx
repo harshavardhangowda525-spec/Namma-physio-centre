@@ -12,8 +12,6 @@ import { Button, ErrorNote, Field, MoneyInput, PageTitle, money, todayLocal, use
 type Service = { id: number; name: string; default_price: number; taxable: number; active: number };
 type Line = LineInput & {
   key: number;
-  mode: "custom_website" | "service" | "manual";
-  websiteCategory: string;
   discountMode: "amount" | "percent";
   discountPercent: number;
 };
@@ -21,8 +19,6 @@ type Line = LineInput & {
 let keySeq = 1;
 const blank = (defaultPrice = 0, taxBp = 0): Line => ({
   key: keySeq++,
-  mode: "custom_website",
-  websiteCategory: "",
   description: "",
   serviceId: null,
   quantity: 1,
@@ -75,8 +71,6 @@ export function InvoiceEditorPage() {
       setLines(
         d.items.map((i) => ({
           key: keySeq++,
-          mode: i.service_id ? "service" : "custom_website",
-          websiteCategory: "",
           serviceId: i.service_id,
           description: i.description,
           quantity: i.quantity,
@@ -125,66 +119,22 @@ export function InvoiceEditorPage() {
   const update = (key: number, patch: Partial<Line>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
-  function handleCatalogueChange(line: Line, raw: string) {
-    if (raw === "__custom__") {
-      update(line.key, { mode: "custom_website", serviceId: null, websiteCategory: "" });
+  const websiteTitleSet = useMemo(() => new Set(WEBSITE_SERVICES.map((w) => w.title)), []);
+
+  function handleWebsiteServiceChange(line: Line, selectedTitle: string) {
+    if (!selectedTitle) {
+      update(line.key, { description: "", serviceId: null });
       return;
     }
-    if (raw === "__manual__") {
-      update(line.key, { mode: "manual", serviceId: null, websiteCategory: "" });
-      return;
-    }
-    if (raw.startsWith("ws:")) {
-      const slug = raw.slice(3);
-      const ws = WEBSITE_SERVICES.find((w) => w.slug === slug);
-      if (!ws) return;
-      const matchedSvc = activeServices.find((s) => s.name.toLowerCase() === ws.title.toLowerCase());
-      update(line.key, {
-        mode: "service",
-        websiteCategory: ws.slug,
-        serviceId: matchedSvc?.id ?? null,
-        description: ws.title,
-        unitPrice: matchedSvc ? matchedSvc.default_price : line.unitPrice || defaultSessionPrice,
-        taxRateBp: matchedSvc?.taxable && taxOn ? settings!.tax.defaultRateBp : 0,
-      });
-      return;
-    }
-    const s = activeServices.find((x) => x.id === Number(raw));
-    if (!s) return;
-    const matchedWs = WEBSITE_SERVICES.find((w) => w.title.toLowerCase() === s.name.toLowerCase());
+    const ws = WEBSITE_SERVICES.find((w) => w.title === selectedTitle);
+    const matchedSvc = activeServices.find((s) => s.name.toLowerCase() === selectedTitle.toLowerCase());
     update(line.key, {
-      mode: "service",
-      websiteCategory: matchedWs?.slug ?? "",
-      serviceId: s.id,
-      description: s.name,
-      unitPrice: s.default_price || line.unitPrice || defaultSessionPrice,
-      taxRateBp: s.taxable && taxOn ? settings!.tax.defaultRateBp : 0,
+      description: selectedTitle,
+      serviceId: matchedSvc?.id ?? null,
+      unitPrice: matchedSvc?.default_price || ws?.defaultPricePaise || line.unitPrice || defaultSessionPrice,
+      taxRateBp: matchedSvc?.taxable && taxOn ? settings!.tax.defaultRateBp : 0,
     });
   }
-
-  function handleWebsiteIssuePick(line: Line, pickedValue: string) {
-    if (!pickedValue) return;
-    // Match against website service title to link serviceId & default price if available
-    const matchedWs = WEBSITE_SERVICES.find(
-      (w) => pickedValue === w.title || pickedValue.startsWith(`${w.title} — `),
-    );
-    const matchedSvc = matchedWs
-      ? activeServices.find((s) => s.name.toLowerCase() === matchedWs.title.toLowerCase())
-      : undefined;
-
-    update(line.key, {
-      description: pickedValue,
-      serviceId: matchedSvc?.id ?? line.serviceId ?? null,
-      unitPrice: line.unitPrice > 0 ? line.unitPrice : matchedSvc?.default_price || defaultSessionPrice,
-    });
-  }
-
-  // Additional custom services created in Settings that are not already one of the 11 website titles
-  const websiteTitleSet = useMemo(() => new Set(WEBSITE_SERVICES.map((w) => w.title.toLowerCase())), []);
-  const extraClinicServices = useMemo(
-    () => activeServices.filter((s) => !websiteTitleSet.has(s.name.toLowerCase())),
-    [activeServices, websiteTitleSet],
-  );
 
   async function save() {
     setErr(null);
@@ -192,7 +142,7 @@ export function InvoiceEditorPage() {
       return setErr("Choose an existing patient or enter a new patient's name above");
     }
     if (lines.some((l) => !l.description.trim())) {
-      return setErr("Select a physiotherapy service / patient issue or enter a description for every line");
+      return setErr("Select a physiotherapy service for every line");
     }
     if (!totals.ok) return setErr(totals.error);
     setBusy(true);
@@ -264,24 +214,32 @@ export function InvoiceEditorPage() {
       <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
         <div className="space-y-6">
           <div className="card grid gap-4 p-5 sm:grid-cols-[1fr_200px]">
-            <Field label="Patient">
-              <PatientPicker
-                value={patient}
-                onChange={(p) => {
-                  setPatient(p);
-                  if (p) setPendingNewPatient(null);
-                }}
-                onPendingNewChange={setPendingNewPatient}
-                autoFocus={!editing && !params.get("patient")}
-              />
-            </Field>
+            <div data-guide-id="invoice-patient-picker">
+              <Field label="Patient">
+                <PatientPicker
+                  value={patient}
+                  onChange={(p) => {
+                    setPatient(p);
+                    if (p) setPendingNewPatient(null);
+                  }}
+                  onPendingNewChange={setPendingNewPatient}
+                  autoFocus={!editing && !params.get("patient")}
+                />
+              </Field>
+            </div>
             <Field label="Invoice date">
-              <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+              <input
+                type="date"
+                className="input"
+                data-guide-id="invoice-date-input"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
             </Field>
           </div>
 
           <div className="card p-5">
-            <h2 className="mb-4 font-semibold">Services &amp; patient condition</h2>
+            <h2 className="mb-4 font-semibold">Physiotherapy services</h2>
             <div className="space-y-4">
               {lines.map((l, idx) => {
                 const eff = (() => {
@@ -292,125 +250,29 @@ export function InvoiceEditorPage() {
                   }
                 })();
 
-                const selectValue =
-                  l.mode === "manual"
-                    ? "__manual__"
-                    : l.mode === "custom_website"
-                      ? "__custom__"
-                      : l.websiteCategory
-                        ? `ws:${l.websiteCategory}`
-                        : l.serviceId
-                          ? String(l.serviceId)
-                          : "__custom__";
-
-                const activeWs = l.websiteCategory
-                  ? WEBSITE_SERVICES.find((w) => w.slug === l.websiteCategory) ?? null
-                  : null;
+                const hasLegacyDescription = Boolean(l.description && !websiteTitleSet.has(l.description));
 
                 return (
                   <div key={l.key} className="rounded-xl border border-line p-4">
-                    <div className="grid gap-3 md:grid-cols-2">
-                      <Field label="Service / Option">
-                        <select
-                          className="input"
-                          value={selectValue}
-                          onChange={(e) => handleCatalogueChange(l, e.target.value)}
-                          aria-label={`Service for line ${idx + 1}`}
-                        >
-                          <option value="__custom__">Custom (choose website service / patient issue)</option>
-                          <optgroup label="Website Physiotherapy Services">
-                            {WEBSITE_SERVICES.map((ws) => (
-                              <option key={ws.slug} value={`ws:${ws.slug}`}>
-                                {ws.title}
-                              </option>
-                            ))}
-                          </optgroup>
-                          {extraClinicServices.length > 0 && (
-                            <optgroup label="Clinic Catalogue Services">
-                              {extraClinicServices.map((s) => (
-                                <option key={s.id} value={s.id}>
-                                  {s.name}
-                                </option>
-                              ))}
-                            </optgroup>
-                          )}
-                          <option value="__manual__">Other (type custom description)</option>
-                        </select>
-                      </Field>
-
-                      {l.mode === "custom_website" && (
-                        <Field label="Website service / patient issue">
-                          <select
-                            className="input"
-                            value={
-                              WEBSITE_SERVICES.some(
-                                (w) =>
-                                  l.description === w.title ||
-                                  w.conditions.some((c) => l.description === `${w.title} — ${c}`),
-                              )
-                                ? l.description
-                                : ""
-                            }
-                            onChange={(e) => handleWebsiteIssuePick(l, e.target.value)}
-                            aria-label={`Website service or condition for line ${idx + 1}`}
-                          >
-                            <option value="">Select the patient&apos;s service or condition…</option>
-                            {WEBSITE_SERVICES.map((ws) => (
-                              <optgroup key={ws.slug} label={ws.title}>
-                                <option value={ws.title}>{ws.title} (General session)</option>
-                                {ws.conditions.map((cond) => (
-                                  <option key={cond} value={`${ws.title} — ${cond}`}>
-                                    {cond}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            ))}
-                          </select>
-                        </Field>
-                      )}
-
-                      {l.mode === "service" && activeWs && (
-                        <Field label="Specific condition / issue (optional)">
-                          <select
-                            className="input"
-                            value={l.description}
-                            onChange={(e) => handleWebsiteIssuePick(l, e.target.value)}
-                            aria-label={`Condition for line ${idx + 1}`}
-                          >
-                            <option value={activeWs.title}>{activeWs.title} (General)</option>
-                            {activeWs.conditions.map((cond) => (
-                              <option key={cond} value={`${activeWs.title} — ${cond}`}>
-                                {cond}
-                              </option>
-                            ))}
-                          </select>
-                        </Field>
-                      )}
-
-                      {(l.mode === "manual" || (l.mode === "service" && !activeWs)) && (
-                        <Field label="Description">
-                          <input
-                            className="input"
-                            value={l.description}
-                            onChange={(e) => update(l.key, { description: e.target.value })}
-                            placeholder="e.g. Physiotherapy session"
-                          />
-                        </Field>
-                      )}
-                    </div>
-
-                    {l.mode !== "manual" && (l.mode === "custom_website" || activeWs) && (
-                      <div className="mt-3">
-                        <Field label="Selected description on invoice (editable)">
-                          <input
-                            className="input"
-                            value={l.description}
-                            onChange={(e) => update(l.key, { description: e.target.value })}
-                            placeholder="Choose a service or patient issue above, or type here…"
-                          />
-                        </Field>
-                      </div>
-                    )}
+                    <Field label="Service">
+                      <select
+                        className="input"
+                        data-guide-id={idx === 0 ? "invoice-service-select" : undefined}
+                        value={l.description}
+                        onChange={(e) => handleWebsiteServiceChange(l, e.target.value)}
+                        aria-label={`Service for line ${idx + 1}`}
+                      >
+                        <option value="">Select physiotherapy service…</option>
+                        {WEBSITE_SERVICES.map((ws) => (
+                          <option key={ws.slug} value={ws.title}>
+                            {ws.title}
+                          </option>
+                        ))}
+                        {hasLegacyDescription && (
+                          <option value={l.description}>{l.description}</option>
+                        )}
+                      </select>
+                    </Field>
 
                     <div
                       className={`mt-3 grid gap-3 ${
@@ -422,6 +284,7 @@ export function InvoiceEditorPage() {
                       <Field label="Sessions / qty">
                         <input
                           className="input num text-right"
+                          data-guide-id={idx === 0 ? "invoice-qty-input" : undefined}
                           type="number"
                           min={1}
                           max={1000}
@@ -429,36 +292,40 @@ export function InvoiceEditorPage() {
                           onChange={(e) => update(l.key, { quantity: Math.max(1, Math.floor(Number(e.target.value) || 1)) })}
                         />
                       </Field>
-                      <Field label="Unit price">
-                        <MoneyInput value={l.unitPrice} onChange={(v) => update(l.key, { unitPrice: v })} />
-                      </Field>
-                      <Field label="Discount">
-                        <div className="flex gap-1">
-                          <select
-                            className="input !w-16 !px-2"
-                            value={l.discountMode}
-                            onChange={(e) => update(l.key, { discountMode: e.target.value as "amount" | "percent" })}
-                            aria-label="Discount type"
-                          >
-                            <option value="amount">₹</option>
-                            <option value="percent">%</option>
-                          </select>
-                          {l.discountMode === "amount" ? (
-                            <MoneyInput value={l.discount} onChange={(v) => update(l.key, { discount: v })} aria-label="Discount amount" />
-                          ) : (
-                            <input
-                              className="input num text-right"
-                              type="number"
-                              min={0}
-                              max={100}
-                              step="0.5"
-                              value={l.discountPercent}
-                              onChange={(e) => update(l.key, { discountPercent: Number(e.target.value) || 0 })}
-                              aria-label="Discount percent"
-                            />
-                          )}
-                        </div>
-                      </Field>
+                      <div data-guide-id={idx === 0 ? "invoice-price-input" : undefined}>
+                        <Field label="Unit price">
+                          <MoneyInput value={l.unitPrice} onChange={(v) => update(l.key, { unitPrice: v })} />
+                        </Field>
+                      </div>
+                      <div data-guide-id={idx === 0 ? "invoice-discount-input" : undefined}>
+                        <Field label="Discount">
+                          <div className="flex gap-1">
+                            <select
+                              className="input !w-16 !px-2"
+                              value={l.discountMode}
+                              onChange={(e) => update(l.key, { discountMode: e.target.value as "amount" | "percent" })}
+                              aria-label="Discount type"
+                            >
+                              <option value="amount">₹</option>
+                              <option value="percent">%</option>
+                            </select>
+                            {l.discountMode === "amount" ? (
+                              <MoneyInput value={l.discount} onChange={(v) => update(l.key, { discount: v })} aria-label="Discount amount" />
+                            ) : (
+                              <input
+                                className="input num text-right"
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="0.5"
+                                value={l.discountPercent}
+                                onChange={(e) => update(l.key, { discountPercent: Number(e.target.value) || 0 })}
+                                aria-label="Discount percent"
+                              />
+                            )}
+                          </div>
+                        </Field>
+                      </div>
                       {taxOn && (
                         <Field label={`${settings?.tax.label ?? "Tax"} %`}>
                           <input
@@ -512,7 +379,7 @@ export function InvoiceEditorPage() {
         </div>
 
         <div className="space-y-4 xl:sticky xl:top-8 xl:self-start">
-          <div className="card p-5">
+          <div className="card p-5" data-guide-id="invoice-summary-card">
             <h2 className="font-semibold">Summary</h2>
             {totals.ok ? (
               <dl className="num mt-4 space-y-2 text-sm">
@@ -542,7 +409,7 @@ export function InvoiceEditorPage() {
           </div>
 
           {!editing && can("payments.write") && (
-            <div className="card p-5">
+            <div className="card p-5" data-guide-id="invoice-payment-toggle">
               <label className="flex items-center gap-2 text-sm font-semibold">
                 <input
                   type="checkbox"
@@ -589,7 +456,7 @@ export function InvoiceEditorPage() {
             </div>
           )}
           <ErrorNote error={err} />
-          <Button className="w-full" loading={busy} onClick={save}>
+          <Button className="w-full" data-guide-id="invoice-submit-btn" loading={busy} onClick={save}>
             {editing ? "Save invoice" : "Create invoice"}
           </Button>
         </div>

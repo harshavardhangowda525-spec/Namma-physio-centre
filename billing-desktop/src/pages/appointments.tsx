@@ -93,8 +93,18 @@ export function AppointmentsPage() {
 
   return (
     <div>
-      <PageTitle title="Appointments" subtitle="Local appointment register. Website booking requests are managed separately on the website's admin page." actions={can("appointments.write") && <Button onClick={() => setEditing("new")}><Plus className="h-4 w-4" /> New appointment</Button>} />
-      <div className="card mb-4 flex flex-wrap items-center gap-2 p-3 sm:gap-3">
+      <PageTitle
+        title="Appointments"
+        subtitle="Local appointment register. Website booking requests are managed separately on the website's admin page."
+        actions={
+          can("appointments.write") && (
+            <Button data-guide-id="appointments-new-btn" onClick={() => setEditing("new")}>
+              <Plus className="h-4 w-4" /> New appointment
+            </Button>
+          )
+        }
+      />
+      <div className="card mb-4 flex flex-wrap items-center gap-2 p-3 sm:gap-3" data-guide-id="appointments-filter-bar">
         <Button variant="secondary" size="sm" onClick={() => setStart(addDays(start, -7))} aria-label="Previous week"><ChevronLeft className="h-4 w-4" /></Button>
         <Button variant="secondary" size="sm" onClick={() => setStart(todayLocal())}>Today</Button>
         <Button variant="secondary" size="sm" onClick={() => setStart(addDays(start, 7))} aria-label="Next week"><ChevronRight className="h-4 w-4" /></Button>

@@ -1,6 +1,6 @@
 # Handoff: current state & next steps
 
-_Last updated: 2026-12-03 (fixed Outstanding payments report crash & mobile/table columns; added instant inline patient registration inside invoice creation; added all 11 website services & clinical conditions to invoice service/custom selector & DB migration v5). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
+_Last updated: 2026-12-04 (implemented privacy-first Secure Data Assistant & interactive software guidance system across `billing-desktop/`, consolidated invoice line selector to a single website-services dropdown, and added duplicate-checked inquiry-to-patient prefill enrollment). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
 
 ## Continuation prompt
 Paste this into a new session (Claude Code, Antigravity, etc.) with the GitHub repo attached:
@@ -58,7 +58,15 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Dec 3): Outstanding payments fix, instant billing patient registration & website service options
+## Latest changes (Dec 4): Secure Data Assistant, interactive walkthroughs, inquiry-to-patient prefill & single website-service selector
+- **Single Website-Service Selector in Invoice Editor (`billing-desktop/src/pages/invoice-editor.tsx`, `src/demo-backend.ts`):**
+  - Replaced the two-dropdown service/condition UI with **one single `Service` dropdown** containing strictly the 11 published Namma Physiotherapy Centre website services (`WEBSITE_SERVICES`), while preserving legacy descriptions when editing historical unpaid invoices. Cleaned `src/demo-backend.ts` service catalogue (`npb_demo_sandbox_v4`) to match the exact 11 website services.
+- **Secure Data Assistant & Interactive Software Guidance System (`billing-desktop/shared/assistant-knowledge.ts`, `server/routes/assistant.ts`, `src/assistant.tsx`, `docs/SECURE-DATA-ASSISTANT.md`):**
+  - **Privacy-First Local Architecture**: Zero external AI APIs, zero third-party telemetry, and zero natural-language-to-SQL execution. Uses deterministic intent recognition (synonyms, fuzzy typo matching, structured entity extraction) + allowlisted parameterized query handlers enforcing `PERMISSIONS` RBAC on the server (`403` + audit entry on unauthorized probes). Session conversation memory is cleared automatically on sign-out.
+  - **3 Operating Modes**: `Ask Clinic` (live revenue, collections, unpaid invoices, ageing, top services, payment methods, multi-match patient disambiguation, detailed bills without revenue double-counting, appointments, website inquiries with offline notices, and backup health), `Guide Me` (searchable 21-feature registry + 8 interactive `data-guide-id` spotlight walkthroughs), and `Quick Actions` (verified state-driven contextual shortcuts + role-filtered workflow launchers).
+  - **First-Time Onboarding & Inquiry Enrollment (`src/pages/inquiries.tsx`, `src/pages/patients.tsx`)**: Role-filtered onboarding modal with Skip/Restart support, plus a permission-checked **Enroll as patient** button on `/inquiries` that checks `/patients` for duplicate mobile numbers/names first and prefills `PatientForm` requiring explicit consent verification before saving.
+
+## Earlier changes (Dec 3): Outstanding payments fix, instant billing patient registration & website service options
 - **Outstanding payments fixed (`src/pages/reports.tsx`, `src/pages/invoices.tsx`, `src/pages/patients.tsx`, `src/pages/dashboard.tsx`, `server/routes/reports.ts`, `server/routes/core.ts`):**
   - Fixed a React crash on `ReportsPage` where switching to/from the **Outstanding payments** tab rendered the previous tab's payload before the new fetch resolved (`Object.entries(data.buckets)` / `data.totals` threw `TypeError` and blanked the screen). Loaded report payloads are now tagged by `kind: Tab`, deep-linked via `?tab=outstanding`, and rendered with phone-friendly `MobileList`/`MobileRow` cards as well as desktop tables.
   - Standardized the `Outstanding` column across `InvoicesPage` (including an `Outstanding payments` summary bar and URL `?status=outstanding` sync), `PatientsPage` (mobile + desktop), and `DashboardPage` (`Outstanding payments` KPI card). Hardened Postgres queries to sum strictly `unpaid`/`partial` balances with explicit numeric coercion.

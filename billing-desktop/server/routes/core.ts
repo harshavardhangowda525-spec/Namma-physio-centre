@@ -69,7 +69,11 @@ export function coreRoutes(ctx: Ctx) {
     const limit = Math.min(Number(req.query.limit) || 50, 500);
     const offset = Math.max(Number(req.query.offset) || 0, 0);
     const like = `%${q.replace(/[%_]/g, "")}%`;
-    const where = q ? "WHERE p.name LIKE @like OR p.phone LIKE @like OR p.patient_code LIKE @like OR p.email LIKE @like" : "";
+    const digits = q.replace(/\D/g, "");
+    const digitLike = digits.length >= 4 ? `%${digits}%` : like;
+    const where = q
+      ? "WHERE p.name LIKE @like OR p.phone LIKE @like OR regexp_replace(COALESCE(p.phone, ''), '[^0-9]', '', 'g') LIKE @digitLike OR p.patient_code LIKE @like OR p.email LIKE @like"
+      : "";
     const rows = (await ctx.db
       .prepare(
         `SELECT p.*, COALESCE(SUM(CASE WHEN i.status IN ('unpaid', 'partial') THEN i.total - i.paid ELSE 0 END), 0) AS outstanding,
@@ -77,8 +81,8 @@ export function coreRoutes(ctx: Ctx) {
          FROM patients p LEFT JOIN invoices i ON i.patient_id = p.id ${where}
          GROUP BY p.id ORDER BY p.updated_at DESC LIMIT @limit OFFSET @offset`,
       )
-      .all({ like, limit, offset })) as Record<string, unknown>[];
-    const total = Number(((await ctx.db.prepare(`SELECT COUNT(*) c FROM patients p ${where}`).get(q ? { like } : {})) as { c: number }).c);
+      .all({ like, digitLike, limit, offset })) as Record<string, unknown>[];
+    const total = Number(((await ctx.db.prepare(`SELECT COUNT(*) c FROM patients p ${where}`).get(q ? { like, digitLike } : {})) as { c: number }).c);
     res.json({ total, items: rows.map((p) => ({ ...patientRow(p), outstanding: Number(p.outstanding ?? 0), lastInvoice: p.last_invoice ?? null })) });
   });
 

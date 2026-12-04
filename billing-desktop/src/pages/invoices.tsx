@@ -57,11 +57,11 @@ export function InvoicesPage() {
             <label className="relative block">
               <span className="sr-only">Search invoices</span>
               <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
-              <input className="input pl-9" placeholder="Search invoices" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input className="input pl-9" data-guide-id="invoices-search-input" placeholder="Search invoices" value={q} onChange={(e) => setQ(e.target.value)} />
             </label>
           }
         >
-          <select className="input sm:!w-40" value={status} onChange={(e) => (setStatus(e.target.value), setPage(0))} aria-label="Status">
+          <select className="input sm:!w-40" data-guide-id="invoices-status-filter" value={status} onChange={(e) => (setStatus(e.target.value), setPage(0))} aria-label="Status">
             <option value="">All statuses</option><option value="outstanding">Outstanding</option><option value="unpaid">Unpaid</option><option value="partial">Part-paid</option><option value="paid">Paid</option><option value="void">Void</option>
           </select>
           <input className="input sm:!w-40" type="date" value={from} onChange={(e) => (setFrom(e.target.value), setPage(0))} aria-label="From date" />

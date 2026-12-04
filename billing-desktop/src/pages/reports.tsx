@@ -206,7 +206,7 @@ export function ReportsPage() {
         title="Reports"
         subtitle="Daily collections, monthly revenue, outstanding balances and payment history."
         actions={
-          <>
+          <div className="flex flex-wrap gap-2" data-guide-id="reports-export-btns">
             <Button variant="secondary" onClick={exportCsv} disabled={!data}>
               <FileSpreadsheet className="h-4 w-4" /> CSV
             </Button>
@@ -216,11 +216,11 @@ export function ReportsPage() {
             <Button onClick={exportPdf} disabled={!data}>
               <Download className="h-4 w-4" /> Download PDF
             </Button>
-          </>
+          </div>
         }
       />
 
-      <div className="no-print mb-4 flex flex-wrap gap-1 rounded-xl border border-line bg-white p-1" role="tablist">
+      <div className="no-print mb-4 flex flex-wrap gap-1 rounded-xl border border-line bg-white p-1" role="tablist" data-guide-id="reports-tabs">
         {tabs.map((x) => (
           <button
             key={x.id}
@@ -237,7 +237,7 @@ export function ReportsPage() {
       </div>
 
       {tab !== "outstanding" && (
-        <div className="no-print card mb-4 flex flex-wrap items-end gap-3 p-4">
+        <div className="no-print card mb-4 flex flex-wrap items-end gap-3 p-4" data-guide-id="reports-date-controls">
           <label>
             <span className="label">From</span>
             <input type="date" className="input" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
