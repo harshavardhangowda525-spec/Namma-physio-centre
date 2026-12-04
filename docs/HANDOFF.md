@@ -2,6 +2,10 @@
 
 _Last updated: 2026-12-04 (implemented privacy-first Secure Data Assistant & interactive software guidance system across `billing-desktop/`, consolidated invoice line selector to a single website-services dropdown, and added duplicate-checked inquiry-to-patient prefill enrollment). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
 
+## Billing performance update (December 4)
+- The dashboard now groups the full monthly trend in one query. Patient pagination happens before invoice aggregation. An up-to-date database skips the migration transaction at startup.
+- Next step: compare signed-in dashboard and patient-list timings on the clinic phone after rollout.
+
 ## Continuation prompt
 Paste this into a new session (Claude Code, Antigravity, etc.) with the GitHub repo attached:
 
