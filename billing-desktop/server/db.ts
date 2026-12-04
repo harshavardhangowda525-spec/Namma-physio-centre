@@ -508,11 +508,18 @@ const PG_EXTRA: Record<number, string> = {
 };
 
 export async function migrate(db: DB) {
-  await db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
+  const readVersion = () => db.prepare("SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations").get() as Promise<{ v: number }>;
+  try {
+    if ((await readVersion()).v >= MIGRATIONS.length) return;
+  } catch (err) {
+    // A new database has no migration ledger yet.
+    if ((err as { code?: string }).code !== "42P01") throw err;
+  }
+
   await db.transaction(async () => {
-    // Serialise concurrent cold starts (several serverless instances may boot at once).
     if (db.kind === "postgres") await db.exec("SELECT pg_advisory_xact_lock(918273645)");
-    const row = (await db.prepare("SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations").get()) as { v: number };
+    await db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
+    const row = await readVersion();
     for (let v = row.v; v < MIGRATIONS.length; v++) {
       await db.exec(toPgDdl(MIGRATIONS[v]) + "\n" + (PG_EXTRA[v] ?? ""));
       await db.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)").run(v + 1, nowIso());
