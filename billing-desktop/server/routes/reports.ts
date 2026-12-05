@@ -44,15 +44,27 @@ export function reportRoutes(ctx: Ctx) {
     const collected = async (from: string, to: string) => (await one<{ s: number }>("SELECT COALESCE(SUM(amount),0) s FROM payments WHERE paid_on BETWEEN ? AND ?", from, to)).s;
     const billed = async (from: string, to: string) => (await one<{ s: number }>("SELECT COALESCE(SUM(total),0) s FROM invoices WHERE status != 'void' AND invoice_date BETWEEN ? AND ?", from, to)).s;
 
-    // Last 12 months trend
-    const [y, m] = t.split("-").map(Number);
-    const months: { month: string; collected: number; billed: number }[] = [];
-    for (let i = 11; i >= 0; i--) {
-      const d = new Date(Date.UTC(y, m - 1 - i, 1));
-      const key = d.toISOString().slice(0, 7);
-      const end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
-      months.push({ month: key, collected: (await collected(`${key}-01`, end)), billed: (await billed(`${key}-01`, end)) });
-    }
+    const [year, month] = t.split("-").map(Number);
+    const monthKeys = Array.from({ length: 12 }, (_, index) =>
+      new Date(Date.UTC(year, month - 12 + index, 1)).toISOString().slice(0, 7),
+    );
+    const from = monthKeys[0] + "-01";
+    const until = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+    const trendRows = await db.prepare(
+      `SELECT month, SUM(collected) AS collected, SUM(billed) AS billed
+       FROM (
+         SELECT left(paid_on, 7) AS month, SUM(amount) AS collected, 0 AS billed
+         FROM payments WHERE paid_on >= ? AND paid_on < ? GROUP BY 1
+         UNION ALL
+         SELECT left(invoice_date, 7) AS month, 0 AS collected, SUM(total) AS billed
+         FROM invoices WHERE status != 'void' AND invoice_date >= ? AND invoice_date < ? GROUP BY 1
+       ) monthly GROUP BY month`,
+    ).all(from, until, from, until) as { month: string; collected: number; billed: number }[];
+    const totalsByMonth = new Map(trendRows.map(row => [row.month, row]));
+    const months = monthKeys.map(month => {
+      const row = totalsByMonth.get(month);
+      return { month, collected: Number(row?.collected ?? 0), billed: Number(row?.billed ?? 0) };
+    });
 
     res.json({
       financial: true,

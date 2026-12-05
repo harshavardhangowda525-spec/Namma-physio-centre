@@ -52,12 +52,14 @@ export function ButtonLink({
 
 export function SectionHeading({
   eyebrow,
+  eyebrowClassName = "",
   title,
   lead,
   align = "center",
   className = "",
 }: {
   eyebrow?: string;
+  eyebrowClassName?: string;
   title: ReactNode;
   lead?: ReactNode;
   align?: "center" | "left";
@@ -65,7 +67,7 @@ export function SectionHeading({
 }) {
   return (
     <div className={`${align === "center" ? "mx-auto text-center" : ""} max-w-3xl ${className}`}>
-      {eyebrow && <span className="eyebrow">{eyebrow}</span>}
+      {eyebrow && <span className={`eyebrow ${eyebrowClassName}`}>{eyebrow}</span>}
       <h2 className="section-title mt-5">{title}</h2>
       {lead && <p className="lead mt-5">{lead}</p>}
     </div>
