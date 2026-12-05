@@ -11,6 +11,7 @@ import { openDatabase } from "./db";
 import { getSyncToken, startInquirySync, syncInquiriesNow } from "./inquiry-sync";
 import { getKV } from "./settings";
 import { adminRoutes, authRoutes } from "./routes/admin";
+import { assistantRoutes } from "./routes/assistant";
 import { coreRoutes, HttpError } from "./routes/core";
 import { detailedBillAndSignatureRoutes } from "./routes/detailed-bills";
 import { inquiryRoutes, inquiryWebhookRoutes } from "./routes/inquiries";
@@ -110,6 +111,7 @@ export function createApp(ctx: Ctx, opts: { staticDir?: string | null; allowedPo
   api.use(detailedBillAndSignatureRoutes(ctx));
   api.use(inquiryRoutes(ctx));
   api.use(reportRoutes(ctx));
+  api.use(assistantRoutes(ctx));
   api.use(adminRoutes(ctx));
   api.use((_req, res) => void res.status(404).json({ error: "Not found" }));
   api.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

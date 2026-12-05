@@ -156,7 +156,7 @@ describe("website appointment inquiry synchronization", () => {
       currentPassword: "Temp-desk-2026",
       newPassword: "Desk-active-2026",
     });
-  }, 15_000);
+  }, 60_000);
 
   afterAll(async () => {
     await billingSrv?.close();

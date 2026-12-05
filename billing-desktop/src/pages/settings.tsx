@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, FolderOpen, HardDrive, PenTool, Plus, RotateCcw, ShieldCheck, Trash2, Upload, X, Download } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router";
 import { formatDocNumber, financialYear } from "../../shared/billing";
 import type { SavedSignatureInfo } from "../../shared/types";
 import type { Settings } from "../../server/settings";
@@ -13,7 +14,8 @@ import { BRAND_LOGO } from "../brand";
 type Tab = "clinic" | "invoice" | "catalogue" | "users" | "backups" | "audit" | "privacy" | "account";
 
 export function SettingsPage() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
+  const [params, setParams] = useSearchParams();
   const admin = can("settings.write");
   const tabs: { id: Tab; label: string; show: boolean }[] = [
     { id: "clinic", label: "Clinic", show: admin },
@@ -26,7 +28,34 @@ export function SettingsPage() {
     { id: "account", label: "My account", show: true },
   ];
   const visible = tabs.filter((t) => t.show);
-  const [tab, setTab] = useState<Tab>(visible[0].id);
+
+  const resolveTabFromParam = (raw: string | null): Tab | null => {
+    if (!raw) return null;
+    const mapped: Tab | null =
+      raw === "services"
+        ? "catalogue"
+        : raw === "security"
+          ? "account"
+          : raw === "signatures"
+            ? admin
+              ? "clinic"
+              : "account"
+            : (raw as Tab);
+    return visible.find((x) => x.id === mapped)?.id ?? null;
+  };
+
+  const [tab, setTab] = useState<Tab>(() => resolveTabFromParam(params.get("tab")) ?? visible[0].id);
+
+  useEffect(() => {
+    const fromUrl = resolveTabFromParam(params.get("tab"));
+    if (fromUrl && fromUrl !== tab) setTab(fromUrl);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
+
+  const chooseTab = (id: Tab) => {
+    setTab(id);
+    setParams({ tab: id }, { replace: true });
+  };
 
   return (
     <div>
@@ -34,7 +63,7 @@ export function SettingsPage() {
       <div className="grid gap-6 lg:grid-cols-[200px_1fr]">
         <nav className="flex flex-col gap-1" aria-label="Settings sections">
           {visible.map((t) => (
-            <button key={t.id} onClick={() => setTab(t.id)} aria-current={tab === t.id} className={`rounded-xl px-3 py-2 text-left text-sm font-medium ${tab === t.id ? "bg-white text-navy-900 shadow-sm ring-1 ring-line" : "text-muted hover:text-navy-900"}`}>{t.label}</button>
+            <button key={t.id} onClick={() => chooseTab(t.id)} aria-current={tab === t.id} className={`rounded-xl px-3 py-2 text-left text-sm font-medium ${tab === t.id ? "bg-white text-navy-900 shadow-sm ring-1 ring-line" : "text-muted hover:text-navy-900"}`}>{t.label}</button>
           ))}
         </nav>
         <div className="min-w-0">
@@ -42,7 +71,14 @@ export function SettingsPage() {
           {tab === "users" && <Users />}
           {tab === "backups" && <Backups />}
           {tab === "audit" && <Audit />}
-          {tab === "account" && <ChangePasswordPage />}
+          {tab === "account" && (
+            <div className="space-y-6">
+              <ChangePasswordPage />
+              {!admin && can("signatures.manage") && (
+                <ReusableSignatureSettings defaultName={user?.displayName ?? "Physiotherapist"} defaultQualification="" />
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -505,13 +541,13 @@ function Backups() {
 
   return (
     <div className="space-y-6">
-      <div className={`card flex flex-wrap items-center gap-4 p-5 ${healthy ? "" : "ring-2 ring-amber-300"}`}>
+      <div className={`card flex flex-wrap items-center gap-4 p-5 ${healthy ? "" : "ring-2 ring-amber-300"}`} data-guide-id="backups-health-card">
         {healthy ? <CheckCircle2 className="h-8 w-8 text-teal-600" /> : <AlertTriangle className="h-8 w-8 text-amber-600" />}
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-navy-900">{st.lastBackupAt ? `Last backup ${fmtDateTime(st.lastBackupAt)}` : "No backup has been made yet"}</p>
           <p className="text-sm text-muted">{st.lastError ? `Last backup failed: ${st.lastError}` : `A backup is saved automatically every day. The last ${st.keep} are kept.`}</p>
         </div>
-        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto" data-guide-id="backups-action-btns">
           <Button loading={busy === "now"} onClick={backupNow}><HardDrive className="h-4 w-4" /> Back up now</Button>
           <Button variant="secondary" loading={busy === "download"} onClick={() => download("/backups/download", `namma-physio-billing-backup-${today}.json`)}><Download className="h-4 w-4" /> Download backup file</Button>
         </div>

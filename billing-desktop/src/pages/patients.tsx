@@ -16,11 +16,36 @@ type Patient = {
   createdAt: string; outstanding?: number; lastInvoice?: string | null;
 };
 
-export function PatientForm({ initial, onSaved, onCancel }: { initial?: Patient; onSaved: (id: number) => void; onCancel: () => void }) {
+export type PatientPrefill = {
+  name?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  adminNotes?: string;
+};
+
+export function PatientForm({
+  initial,
+  prefill,
+  onSaved,
+  onCancel,
+}: {
+  initial?: Patient;
+  prefill?: PatientPrefill;
+  onSaved: (id: number) => void;
+  onCancel: () => void;
+}) {
   const [f, setF] = useState({
-    name: initial?.name ?? "", phone: initial?.phone ?? "", email: initial?.email ?? "", gender: initial?.gender ?? "",
-    dateOfBirth: initial?.dateOfBirth ?? "", address: initial?.address ?? "", emergencyContact: initial?.emergencyContact ?? "",
-    adminNotes: initial?.adminNotes ?? "", consentRecorded: initial ? !!initial.consentRecordedAt : true,
+    name: initial?.name ?? prefill?.name ?? "",
+    phone: initial?.phone ?? prefill?.phone ?? "",
+    email: initial?.email ?? prefill?.email ?? "",
+    gender: initial?.gender ?? "",
+    dateOfBirth: initial?.dateOfBirth ?? "",
+    address: initial?.address ?? prefill?.address ?? "",
+    emergencyContact: initial?.emergencyContact ?? "",
+    adminNotes: initial?.adminNotes ?? prefill?.adminNotes ?? "",
+    // When enrolling from a website inquiry prefill, require staff to explicitly confirm consent
+    consentRecorded: initial ? !!initial.consentRecordedAt : prefill ? false : true,
   });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -28,6 +53,10 @@ export function PatientForm({ initial, onSaved, onCancel }: { initial?: Patient;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (!initial && prefill && !f.consentRecorded) {
+      setErr("Please confirm patient consent before creating the patient record.");
+      return;
+    }
     setBusy(true);
     setErr(null);
     try {
@@ -43,8 +72,12 @@ export function PatientForm({ initial, onSaved, onCancel }: { initial?: Patient;
   }
   return (
     <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-      <Field label="Full name" className="sm:col-span-2"><input className="input" value={f.name} onChange={set("name")} required /></Field>
-      <Field label="Mobile"><input className="input" value={f.phone} onChange={set("phone")} inputMode="tel" /></Field>
+      <Field label="Full name" className="sm:col-span-2">
+        <input className="input" data-guide-id="patient-form-name" value={f.name} onChange={set("name")} required />
+      </Field>
+      <Field label="Mobile">
+        <input className="input" data-guide-id="patient-form-phone" value={f.phone} onChange={set("phone")} inputMode="tel" />
+      </Field>
       <Field label="Email"><input className="input" type="email" value={f.email} onChange={set("email")} /></Field>
       <Field label="Gender">
         <select className="input" value={f.gender} onChange={set("gender")}><option value="">—</option><option>Female</option><option>Male</option><option>Other</option><option>Prefer not to say</option></select>
@@ -55,13 +88,13 @@ export function PatientForm({ initial, onSaved, onCancel }: { initial?: Patient;
       <Field label="Administrative notes" hint="Non-clinical only (e.g. preferred contact time). Clinical notes go in the restricted Clinical notes tab." className="sm:col-span-2">
         <textarea className="input" rows={2} value={f.adminNotes} onChange={set("adminNotes")} />
       </Field>
-      <label className="flex items-start gap-2 text-sm sm:col-span-2">
+      <label className="flex items-start gap-2 text-sm sm:col-span-2" data-guide-id="patient-form-consent">
         <input type="checkbox" className="mt-1 accent-teal-600" checked={f.consentRecorded} onChange={(e) => setF({ ...f, consentRecorded: e.target.checked })} />
         Patient has consented to the clinic storing these details for treatment and billing.
       </label>
       <div className="sm:col-span-2"><ErrorNote error={err} /></div>
       <div className="flex gap-2 sm:col-span-2">
-        <Button type="submit" loading={busy}>{initial ? "Save changes" : "Create patient"}</Button>
+        <Button type="submit" data-guide-id="patient-form-submit" loading={busy}>{initial ? "Save changes" : "Create patient"}</Button>
         <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>
     </form>
@@ -72,8 +105,8 @@ export function PatientsPage() {
   const { can } = useAuth();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [q, setQ] = useState("");
-  const [debounced, setDebounced] = useState("");
+  const [q, setQ] = useState(() => params.get("q") ?? "");
+  const [debounced, setDebounced] = useState(() => params.get("q") ?? "");
   const [page, setPage] = useState(0);
   useEffect(() => {
     const t = setTimeout(() => (setDebounced(q), setPage(0)), 200);
@@ -81,16 +114,41 @@ export function PatientsPage() {
   }, [q]);
   const { data, loading } = useLoad(() => get<{ total: number; items: Patient[] }>(`/patients?q=${encodeURIComponent(debounced)}&limit=50&offset=${page * 50}`), [debounced, page]);
   const creating = params.get("new") === "1";
+  const urlPrefill: PatientPrefill | undefined = params.get("prefillName") || params.get("prefillPhone")
+    ? {
+        name: params.get("prefillName") ?? "",
+        phone: params.get("prefillPhone") ?? "",
+        email: params.get("prefillEmail") ?? "",
+        address: params.get("prefillAddress") ?? "",
+        adminNotes: params.get("prefillNotes") ?? "",
+      }
+    : undefined;
 
   return (
     <div>
-      <PageTitle title="Patients" subtitle={data ? `${data.total} patient${data.total === 1 ? "" : "s"}` : " "} actions={can("patients.write") && <Button onClick={() => setParams({ new: "1" })}><UserPlus className="h-4 w-4" /> New patient</Button>} />
+      <PageTitle
+        title="Patients"
+        subtitle={data ? `${data.total} patient${data.total === 1 ? "" : "s"}` : " "}
+        actions={
+          can("patients.write") && (
+            <Button data-guide-id="patients-new-btn" onClick={() => setParams({ new: "1" })}>
+              <UserPlus className="h-4 w-4" /> New patient
+            </Button>
+          )
+        }
+      />
       <div className="card overflow-hidden">
         <div className="border-b border-line p-3 sm:p-4">
           <label className="relative block">
             <span className="sr-only">Search patients</span>
             <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
-            <input className="input pl-9" placeholder="Search name, phone or ID" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input
+              className="input pl-9"
+              data-guide-id="patients-search-input"
+              placeholder="Search name, phone or ID"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
           </label>
         </div>
         {data && data.items.length === 0 ? (
@@ -98,31 +156,37 @@ export function PatientsPage() {
         ) : (
           <>
           <MobileList className={loading ? "opacity-60" : ""}>
-            {data?.items.map((p) => (
-              <MobileRow
-                key={p.id}
-                onClick={() => nav(`/patients/${p.id}`)}
-                leading={<span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-teal-50 text-sm font-semibold text-teal-700">{p.name.charAt(0)}</span>}
-                title={p.name}
-                meta={<>{p.patientCode}{p.phone ? ` · ${p.phone}` : ""}</>}
-                right={p.outstanding ? <span className="text-rose-700">{money(p.outstanding)}</span> : undefined}
-                badge={p.outstanding ? <span className="text-[11px] font-medium text-rose-700">due</span> : undefined}
-              />
-            ))}
+            {data?.items.map((p) => {
+              const due = Number(p.outstanding ?? 0);
+              return (
+                <MobileRow
+                  key={p.id}
+                  onClick={() => nav(`/patients/${p.id}`)}
+                  leading={<span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-teal-50 text-sm font-semibold text-teal-700">{p.name.charAt(0)}</span>}
+                  title={p.name}
+                  meta={<>{p.patientCode}{p.phone ? ` · ${p.phone}` : ""}</>}
+                  right={<span className={due > 0 ? "text-rose-700" : "text-muted"}>{money(due)}</span>}
+                  badge={<span className={`text-[11px] font-medium ${due > 0 ? "text-rose-700" : "text-muted"}`}>{due > 0 ? "outstanding" : "settled"}</span>}
+                />
+              );
+            })}
           </MobileList>
           <div className="hidden overflow-x-auto sm:block">
             <table className="table">
               <thead><tr><th>Patient</th><th>ID</th><th>Phone</th><th>Last invoice</th><th className="text-right">Outstanding</th></tr></thead>
               <tbody className={loading ? "opacity-60" : ""}>
-                {data?.items.map((p) => (
+                {data?.items.map((p) => {
+                  const due = Number(p.outstanding ?? 0);
+                  return (
                   <tr key={p.id} className="row-link" onClick={() => nav(`/patients/${p.id}`)}>
                     <td className="font-medium text-navy-900">{p.name}</td>
                     <td className="text-muted">{p.patientCode}</td>
                     <td>{p.phone ?? "—"}</td>
                     <td>{fmtDate(p.lastInvoice)}</td>
-                    <td className={`num text-right ${p.outstanding ? "font-semibold text-rose-700" : "text-muted"}`}>{money(p.outstanding)}</td>
+                    <td className={`num text-right ${due > 0 ? "font-semibold text-rose-700" : "text-muted"}`}>{money(due)}</td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -137,7 +201,7 @@ export function PatientsPage() {
         )}
       </div>
       <Modal open={creating} onClose={() => setParams({})} title="New patient" wide>
-        <PatientForm onCancel={() => setParams({})} onSaved={(id) => nav(`/patients/${id}`)} />
+        <PatientForm prefill={urlPrefill} onCancel={() => setParams({})} onSaved={(id) => nav(`/patients/${id}`)} />
       </Modal>
     </div>
   );

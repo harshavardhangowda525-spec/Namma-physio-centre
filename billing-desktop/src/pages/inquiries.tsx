@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Building2,
   CalendarClock,
   CheckCircle2,
@@ -13,13 +14,23 @@ import {
   Search,
   ShieldCheck,
   Unplug,
+  UserPlus,
   WifiOff,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router";
 import type { AppointmentInquiry, InquirySyncStatus } from "../../shared/types";
 import { get, post } from "../api";
 import { useAuth } from "../auth";
+import { PatientForm, type PatientPrefill } from "./patients";
 import { Button, Empty, ErrorNote, Field, Modal, PageTitle, fmtDate, useToast } from "../ui";
+
+type ExistingPatientCandidate = {
+  id: number;
+  patientCode: string;
+  name: string;
+  phone: string | null;
+};
 
 type InquiriesResponse = {
   items: AppointmentInquiry[];
@@ -49,8 +60,10 @@ function fmtMobile(mobile: string): string {
 
 export function AppointmentInquiriesPage() {
   const { can } = useAuth();
+  const nav = useNavigate();
   const toast = useToast();
   const admin = can("settings.write");
+  const canEnroll = can("patients.write");
 
   const [q, setQ] = useState("");
   const [visitType, setVisitType] = useState<"" | "clinic" | "home">("");
@@ -59,7 +72,61 @@ export function AppointmentInquiriesPage() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
+  const [checkingRef, setCheckingRef] = useState<string | null>(null);
+  const [duplicatePrompt, setDuplicatePrompt] = useState<{
+    inquiry: AppointmentInquiry;
+    prefill: PatientPrefill;
+    matches: ExistingPatientCandidate[];
+  } | null>(null);
+  const [enrollPrefill, setEnrollPrefill] = useState<{ inquiry: AppointmentInquiry; prefill: PatientPrefill } | null>(null);
   const [browserOnline, setBrowserOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
+
+  async function startEnrollFromInquiry(item: AppointmentInquiry) {
+    if (!canEnroll) return;
+    setCheckingRef(item.reference);
+    const fullAddress = [item.address, item.locality, item.pinCode ? `PIN ${item.pinCode}` : null]
+      .filter(Boolean)
+      .join(", ");
+    const adminNoteParts = [
+      `Enrolled from website inquiry ${item.reference}`,
+      item.visitType === "home" ? "Preferred: Home visit" : "Preferred: Clinic visit",
+      item.preferredDate ? `Slot: ${item.preferredDate} ${item.preferredTime}` : null,
+    ].filter(Boolean);
+    const prefill: PatientPrefill = {
+      name: item.patientName,
+      phone: fmtMobile(item.mobile),
+      email: item.email ?? "",
+      address: fullAddress,
+      adminNotes: adminNoteParts.join(" · "),
+    };
+
+    try {
+      const digits = item.mobile.replace(/\D/g, "").slice(-10);
+      const queries = [digits.length >= 6 ? digits : "", item.patientName.trim()].filter(Boolean);
+      const seen = new Map<number, ExistingPatientCandidate>();
+      for (const queryTerm of queries) {
+        const res = await get<{ items: ExistingPatientCandidate[] }>(
+          `/patients?q=${encodeURIComponent(queryTerm)}&limit=10`,
+        );
+        for (const p of res.items) {
+          const pDigits = (p.phone ?? "").replace(/\D/g, "").slice(-10);
+          const samePhone = digits.length >= 8 && pDigits === digits;
+          const sameName = p.name.trim().toLowerCase() === item.patientName.trim().toLowerCase();
+          if (samePhone || sameName) seen.set(p.id, p);
+        }
+      }
+      const matches = [...seen.values()];
+      if (matches.length > 0) {
+        setDuplicatePrompt({ inquiry: item, prefill, matches });
+      } else {
+        setEnrollPrefill({ inquiry: item, prefill });
+      }
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setCheckingRef(null);
+    }
+  }
 
   const knownTotal = useRef<number | null>(null);
 
@@ -166,12 +233,12 @@ export function AppointmentInquiriesPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             {sync?.configured && (
-              <Button variant="secondary" onClick={() => runSync(true)} loading={syncing}>
+              <Button variant="secondary" data-guide-id="inquiries-sync-btn" onClick={() => runSync(true)} loading={syncing}>
                 <RefreshCw className="h-4 w-4" /> Sync now
               </Button>
             )}
             {admin && (
-              <Button variant={sync?.configured ? "secondary" : "primary"} onClick={() => setConnectOpen(true)}>
+              <Button variant={sync?.configured ? "secondary" : "primary"} data-guide-id="inquiries-connect-btn" onClick={() => setConnectOpen(true)}>
                 <Link2 className="h-4 w-4" /> {sync?.configured ? "Sync settings" : "Connect website"}
               </Button>
             )}
@@ -182,6 +249,7 @@ export function AppointmentInquiriesPage() {
       {/* Synchronization status banner */}
       {sync && (
         <div
+          data-guide-id="inquiries-sync-banner"
           className={`mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm ${
             !sync.configured
               ? "border-amber-200 bg-amber-50/80 text-amber-950"
@@ -234,7 +302,7 @@ export function AppointmentInquiriesPage() {
       )}
 
       {/* Search & visit type filter */}
-      <div className="card mb-4 flex flex-wrap items-center gap-3 p-3">
+      <div className="card mb-4 flex flex-wrap items-center gap-3 p-3" data-guide-id="inquiries-search-filter">
         <div className="relative min-w-[240px] flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted" />
           <input
@@ -271,7 +339,7 @@ export function AppointmentInquiriesPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          {data?.items.map((item) => (
+          {data?.items.map((item, idx) => (
             <article key={item.reference} className="card p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
@@ -357,13 +425,104 @@ export function AppointmentInquiriesPage() {
                 </div>
               )}
 
-              <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
-                <ShieldCheck className="h-3.5 w-3.5 text-teal-600" />
-                Patient consent recorded {fmtSubmittedAt(item.consentAt)}
-              </p>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 pt-1">
+                <p className="flex items-center gap-1.5 text-xs text-muted">
+                  <ShieldCheck className="h-3.5 w-3.5 text-teal-600" />
+                  Patient consent recorded on website {fmtSubmittedAt(item.consentAt)}
+                </p>
+                {canEnroll && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    data-guide-id={idx === 0 ? "inquiries-enroll-btn" : undefined}
+                    loading={checkingRef === item.reference}
+                    onClick={() => void startEnrollFromInquiry(item)}
+                  >
+                    <UserPlus className="h-3.5 w-3.5" /> Enroll as patient
+                  </Button>
+                )}
+              </div>
             </article>
           ))}
         </div>
+      )}
+
+      {duplicatePrompt && (
+        <Modal
+          open={!!duplicatePrompt}
+          onClose={() => setDuplicatePrompt(null)}
+          title="Potential existing patient found"
+        >
+          <div className="space-y-4 text-sm">
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <p>
+                We found {duplicatePrompt.matches.length === 1 ? "an existing patient record" : `${duplicatePrompt.matches.length} existing patient records`} matching{" "}
+                <strong>{duplicatePrompt.inquiry.patientName}</strong> or mobile{" "}
+                <strong>{fmtMobile(duplicatePrompt.inquiry.mobile)}</strong>. Select an existing record to avoid duplicates, or continue only if this is a different person.
+              </p>
+            </div>
+            <div className="divide-y divide-line rounded-xl border border-line">
+              {duplicatePrompt.matches.map((m) => (
+                <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                  <div>
+                    <p className="font-semibold text-navy-900">{m.name}</p>
+                    <p className="text-xs text-muted">
+                      {m.patientCode}
+                      {m.phone ? ` · ${m.phone}` : ""}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setDuplicatePrompt(null);
+                      nav(`/patients/${m.id}`);
+                    }}
+                  >
+                    Open patient
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap justify-between gap-2 pt-1">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const next = { inquiry: duplicatePrompt.inquiry, prefill: duplicatePrompt.prefill };
+                  setDuplicatePrompt(null);
+                  setEnrollPrefill(next);
+                }}
+              >
+                Different person — continue registration
+              </Button>
+              <Button variant="ghost" onClick={() => setDuplicatePrompt(null)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {enrollPrefill && (
+        <Modal
+          open={!!enrollPrefill}
+          onClose={() => setEnrollPrefill(null)}
+          title={`Enroll patient from inquiry (${enrollPrefill.inquiry.reference})`}
+          wide
+        >
+          <div className="mb-4 rounded-xl border border-teal-200 bg-teal-50/70 p-3 text-xs text-teal-950">
+            Details below are prefilled from website inquiry <strong>{enrollPrefill.inquiry.reference}</strong>. Verify accuracy with the patient, confirm clinic storage consent, and click <strong>Create patient</strong>.
+          </div>
+          <PatientForm
+            prefill={enrollPrefill.prefill}
+            onCancel={() => setEnrollPrefill(null)}
+            onSaved={(id) => {
+              setEnrollPrefill(null);
+              toast("Patient enrolled");
+              nav(`/patients/${id}`);
+            }}
+          />
+        </Modal>
       )}
 
       {admin && sync && (

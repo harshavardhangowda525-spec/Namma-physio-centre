@@ -264,3 +264,54 @@ describe("privacy workflow", () => {
     expect(audit).toHaveLength(1);
   });
 });
+
+describe("inline invoice patient registration, website services & outstanding reports", () => {
+  it("seeds all 11 website physiotherapy services and registers a walk-in patient directly inside invoice creation with accurate outstanding reports", async () => {
+    const svcs = (await reception("GET", "/services")).body as { name: string; active: number }[];
+    expect(svcs.length).toBeGreaterThanOrEqual(11);
+    expect(svcs.some((s) => s.name === "Back and Neck Pain Physiotherapy")).toBe(true);
+    expect(svcs.some((s) => s.name === "Sports Injury Rehabilitation")).toBe(true);
+    expect(svcs.some((s) => s.name === "Neurological Rehabilitation")).toBe(true);
+
+    // Create an unpaid invoice while registering a brand-new walk-in patient inline
+    const createdInv = await reception("POST", "/invoices", {
+      newPatient: {
+        name: "Walk-In Rehab Patient",
+        phone: "9845098765",
+        gender: "Male",
+        consentRecorded: true,
+      },
+      invoiceDate: "2026-12-02",
+      items: [
+        {
+          description: "Back and Neck Pain Physiotherapy — Intervertebral Disc Prolapse (IVDP)",
+          quantity: 1,
+          unitPrice: 120000,
+          discount: 0,
+          taxRateBp: 0,
+        },
+      ],
+    });
+    expect(createdInv.status).toBe(201);
+    expect(createdInv.body.createdPatientCode).toMatch(/^NPC-P-\d{5}$/);
+
+    // Verify new patient is stored in Patients list with exact outstanding balance
+    const pSearch = (await reception("GET", "/patients?q=Walk-In")).body;
+    expect(pSearch.total).toBe(1);
+    expect(pSearch.items[0].outstanding).toBe(120000);
+
+    // Verify Invoices outstanding filter & balance
+    const outInvs = (await reception("GET", "/invoices?status=outstanding")).body;
+    expect(outInvs.total).toBe(1);
+    expect(outInvs.outstandingTotal).toBe(120000);
+    expect(outInvs.items[0].balance).toBe(120000);
+
+    // Verify Reports -> Outstanding payments endpoint
+    const outRep = (await admin("GET", "/reports/outstanding")).body;
+    expect(outRep.total).toBe(120000);
+    expect(outRep.rows).toHaveLength(1);
+    expect(outRep.rows[0].patient_name).toBe("Walk-In Rehab Patient");
+    expect(outRep.rows[0].balance).toBe(120000);
+    expect(typeof outRep.buckets["0-30"]).toBe("number");
+  });
+});

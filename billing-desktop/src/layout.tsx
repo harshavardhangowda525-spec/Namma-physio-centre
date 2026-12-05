@@ -1,13 +1,15 @@
-import { BarChart3, CalendarDays, CalendarPlus, FilePlus2, FileSpreadsheet, FileText, Inbox, LayoutDashboard, LogOut, MoreHorizontal, Plus, RotateCcw, Settings, Sparkles, UserPlus, Users, WifiOff, X } from "lucide-react";
+import { BarChart3, CalendarDays, CalendarPlus, FilePlus2, FileSpreadsheet, FileText, Inbox, LayoutDashboard, LogOut, MoreHorizontal, Plus, RotateCcw, Settings, ShieldCheck, Sparkles, UserPlus, Users, WifiOff, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { Role, SessionUser } from "../shared/types";
 import { IS_DEMO, post } from "./api";
+import { useAssistant } from "./assistant";
 import { useAuth } from "./auth";
 import { Logo, useToast } from "./ui";
 
 export function Layout() {
   const { user, setUser, logout, can } = useAuth();
+  const assistant = useAssistant();
   const navTo = useNavigate();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -93,6 +95,25 @@ export function Layout() {
         ))}
       </nav>
       <div className="mt-auto space-y-3 pt-6">
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            assistant.setOpen(true);
+          }}
+          data-guide-id="assistant-sidebar-btn"
+          className="flex w-full items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50/90 px-3 py-2.5 text-left text-xs font-semibold text-teal-950 transition hover:bg-teal-100/80"
+        >
+          <span className="inline-flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-teal-700" />
+            <span>Secure Data Assistant</span>
+          </span>
+          {assistant.suggestionCount > 0 && (
+            <span className="rounded-full bg-teal-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+              {assistant.suggestionCount}
+            </span>
+          )}
+        </button>
         {IS_DEMO ? (
           <p className="flex items-center gap-2 rounded-xl bg-teal-50 px-3 py-2 text-xs text-teal-800" title="In clinic installation, runs 100% offline on 127.0.0.1">
             <Sparkles className="h-3.5 w-3.5 shrink-0" /> Demo sandbox · Browser only
@@ -153,14 +174,30 @@ export function Layout() {
       {/* Mobile top bar */}
       <header className="no-print sticky top-0 z-30 flex items-center justify-between border-b border-line bg-ivory/95 px-4 py-2.5 backdrop-blur lg:hidden">
         <Logo />
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="Open account and all sections"
-          className="grid h-10 w-10 place-items-center rounded-full bg-navy-900 text-sm font-semibold text-white shadow-xs"
-        >
-          {(user?.displayName ?? "?").replace(/^Dr\.?\s*/, "").charAt(0)}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => assistant.setOpen(true)}
+            aria-label="Open Secure Data Assistant"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50 px-3 text-xs font-semibold text-teal-900 shadow-xs"
+          >
+            <ShieldCheck className="h-4 w-4 text-teal-700" />
+            <span>Assistant</span>
+            {assistant.suggestionCount > 0 && (
+              <span className="rounded-full bg-teal-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {assistant.suggestionCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-label="Open account and all sections"
+            className="grid h-10 w-10 place-items-center rounded-full bg-navy-900 text-sm font-semibold text-white shadow-xs"
+          >
+            {(user?.displayName ?? "?").replace(/^Dr\.?\s*/, "").charAt(0)}
+          </button>
+        </div>
       </header>
 
       {/* Mobile drawer */}

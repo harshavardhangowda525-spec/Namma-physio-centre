@@ -975,7 +975,7 @@ export function DetailedBillBuilderPage() {
         </div>
 
         {/* Primary Action Bar */}
-        <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
+        <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto" data-guide-id="dbill-save-actions">
           <div className="flex w-full rounded-xl border border-line bg-white p-1 sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none" role="tablist">
             <button
               type="button"
@@ -1090,7 +1090,7 @@ export function DetailedBillBuilderPage() {
           {/* Left Column: Steps 1, 2 & 4 */}
           <div className="min-w-0 space-y-4 sm:space-y-6">
             {/* Step 1 — Patient Selection */}
-            <section className="card p-5">
+            <section className="card p-5" data-guide-id="dbill-patient-section">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-semibold text-navy-900">Step 1 — Select Patient</h2>
                 {!locked && can("patients.write") && (
@@ -1117,7 +1117,7 @@ export function DetailedBillBuilderPage() {
             </section>
 
             {/* Step 2 — Treatment & Bill Information */}
-            <section className="card p-5">
+            <section className="card p-5" data-guide-id="dbill-period-section">
               <h2 className="font-semibold text-navy-900">Step 2 — Patient &amp; Treatment Information</h2>
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <Field label="Name of the patient">
@@ -1338,7 +1338,7 @@ export function DetailedBillBuilderPage() {
           </div>
 
           {/* Right Column: Step 3 — Import Completed Sessions + Multi-Date Tap Calendar */}
-          <div className="min-w-0 space-y-4 sm:space-y-6">
+          <div className="min-w-0 space-y-4 sm:space-y-6" data-guide-id="dbill-calendar-section">
             <section className="card p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>

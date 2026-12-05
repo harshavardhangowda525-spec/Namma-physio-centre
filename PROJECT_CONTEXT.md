@@ -1,12 +1,12 @@
 # Project context: Namma Physio Centre
 
-_Updated 2026-11-28. No secrets in this file. For the full current state and next steps, read `docs/HANDOFF.md`._
+_Updated 2026-12-04. No secrets in this file. For the full current state and next steps, read `docs/HANDOFF.md` and `docs/SECURE-DATA-ASSISTANT.md`._
 
 ## Architecture & Strict Separation
-- `website/`: public Next.js 15 + Tailwind CSS 4 + Neon Postgres clinic website. Handles clinic services, Sunil Kumar's practitioner profile, dynamic Google Reviews + auto-carousel, floating WhatsApp & phone CTAs, Gmail OAuth 2.0 appointment notifications (`Smilewithsidhu2008@gmail.com`), mobile doctor approval/reschedule/decline token pages, Google Calendar sync, and patient confirmation emails.
+- `website/`: public Next.js 15 + Tailwind CSS 4 + Neon Postgres clinic website. Handles clinic services, Dr. Sunil Kumar PT's practitioner profile (`18+ Years` clinical experience), dynamic Google Reviews + auto-carousel, floating WhatsApp & phone CTAs, Gmail OAuth 2.0 appointment notifications (`Smilewithsidhu2008@gmail.com`), mobile doctor approval/reschedule/decline token pages, Google Calendar sync, and patient confirmation emails.
   - Production (`main`, synced with `feat/client-enhancements-v2` & `claude/laughing-turing-saug5v`): https://namma-physio-centre-psi.vercel.app
   - Pre-upgrade backup branch: `backup/pre-enhancements-20261127`.
-- `billing-desktop/`: private offline Electron + Express + SQLite billing software bound strictly to `127.0.0.1`. Handles patient records, invoices/receipts, treatment sessions, **smartphone-compatible electronic handwritten signatures**, and the **5-minute Detailed Physiotherapy Bill** module for insurance reimbursement. Contains **zero** Gmail auth or website appointment approval controls; preserves outbound HTTPS inquiry sync (`GET /api/inquiries/sync`).
+- `billing-desktop/`: private authenticated Express + PostgreSQL (`PGlite` locally on `127.0.0.1` / `Neon` online at `https://namma-physio-billing.vercel.app`) clinic billing software. Handles patient records, single-dropdown website-service invoices/receipts, inline walk-in patient registration, duplicate-checked inquiry-to-patient enrollment, treatment sessions, **smartphone-compatible electronic handwritten signatures**, the **5-minute Detailed Physiotherapy Bill** module for insurance reimbursement, and the privacy-first **Secure Data Assistant** (`shared/assistant-knowledge.ts`, `server/routes/assistant.ts`, `src/assistant.tsx`). Contains **zero** Gmail auth, website appointment approval controls, or external AI APIs; preserves outbound HTTPS inquiry sync (`GET /api/inquiries/sync`).
 - `gh-pages` branch: isolated browser-only client demo (`VITE_DEMO_MODE=true` using fictional sample records) → https://harshavardhangowda525-spec.github.io/Namma-physio-centre/
 
 ## Completed in v2 Enhancement Suite (`feat/client-enhancements-v2`)

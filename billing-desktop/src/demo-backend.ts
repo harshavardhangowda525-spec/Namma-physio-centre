@@ -1,6 +1,15 @@
 import { calcDetailedBill, calcInvoice, financialYear, formatDocNumber, paymentStatus, type LineInput } from "../shared/billing";
 import {
+  FEATURE_REGISTRY,
+  getPermittedFeatures,
+  hasAllPermissions,
+  recognizeAssistantIntent,
+  type AssistantContextualSuggestion,
+} from "../shared/assistant-knowledge";
+import { WEBSITE_SERVICES } from "../shared/website-services";
+import {
   can,
+  type AppointmentInquiry,
   type AppointmentStatus,
   type DetailedBillFull,
   type DetailedBillStatus,
@@ -13,7 +22,7 @@ import {
 } from "../shared/types";
 import { defaultSettings, type Settings } from "../server/settings";
 
-const STORAGE_KEY = "npb_demo_sandbox_v2";
+const STORAGE_KEY = "npb_demo_sandbox_v4";
 
 type DemoUser = {
   id: number;
@@ -256,18 +265,13 @@ function buildSeedState(): DemoState {
     { id: 3, username: "reception", display_name: "Ramesh Gowda", role: "reception", active: 1, must_change_password: 0, last_login_at: now },
   ];
 
-  const services: DemoService[] = [
-    { id: 1, name: "Physiotherapy Consultation & Assessment", default_price: 60000, taxable: 0, active: 1 },
-    { id: 2, name: "Standard Physiotherapy Session (Clinic)", default_price: 70000, taxable: 0, active: 1 },
-    { id: 3, name: "Post-Surgical / Joint Replacement Rehab Session", default_price: 85000, taxable: 0, active: 1 },
-    { id: 4, name: "Knee Osteoarthritis & Joint Mobility Session", default_price: 70000, taxable: 0, active: 1 },
-    { id: 5, name: "Sports Injury Rehabilitation Session", default_price: 80000, taxable: 0, active: 1 },
-    { id: 6, name: "Back & Neck Pain Manual + Exercise Therapy", default_price: 75000, taxable: 0, active: 1 },
-    { id: 7, name: "Shoulder Pain Rehabilitation Session", default_price: 75000, taxable: 0, active: 1 },
-    { id: 8, name: "Home Visit Physiotherapy (JP Nagar & nearby)", default_price: 110000, taxable: 0, active: 1 },
-    { id: 9, name: "6-Session Rehabilitation Package", default_price: 390000, taxable: 0, active: 1 },
-    { id: 10, name: "10-Session Post-Surgical Rehab Package", default_price: 780000, taxable: 0, active: 1 },
-  ];
+  const services: DemoService[] = WEBSITE_SERVICES.map((ws, idx) => ({
+    id: idx + 1,
+    name: ws.title,
+    default_price: ws.defaultPricePaise,
+    taxable: 0,
+    active: 1,
+  }));
 
   const patients: DemoPatient[] = [
     {
@@ -467,13 +471,13 @@ function buildSeedState(): DemoState {
     addSeedInvoice({
       patientId: ((11 - i) % 8) + 1,
       date: d1,
-      lines: [{ serviceId: 10, description: "10-Session Post-Surgical Rehab Package", quantity: sessionsA, unitPrice: 780000, discount: 0, taxRateBp: 0 }],
+      lines: [{ serviceId: 6, description: "Post-Surgical Rehabilitation", quantity: sessionsA, unitPrice: 780000, discount: 0, taxRateBp: 0 }],
       payments: [{ amount: amtA, method: i % 2 === 0 ? "UPI" : "Card", ref: `UTR6089${10 + i}`, date: d1 }],
     });
     addSeedInvoice({
       patientId: ((13 - i) % 9) + 1,
       date: d2,
-      lines: [{ serviceId: 8, description: "Home Visit Physiotherapy (JP Nagar & nearby)", quantity: sessionsB, unitPrice: 110000, discount: 0, taxRateBp: 0 }],
+      lines: [{ serviceId: 7, description: "Home Visit Physiotherapy", quantity: sessionsB, unitPrice: 110000, discount: 0, taxRateBp: 0 }],
       payments: [{ amount: amtB, method: i % 3 === 0 ? "Cash" : "UPI", ref: i % 3 === 0 ? undefined : `UPI9140${20 + i}`, date: d2 }],
     });
   }
@@ -484,8 +488,8 @@ function buildSeedState(): DemoState {
     date: shiftDays(t, -18),
     notes: "Post-Total Knee Replacement (Right) — Initial consultation + 10-session rehabilitation package.",
     lines: [
-      { serviceId: 1, description: "Physiotherapy Consultation & Assessment", quantity: 1, unitPrice: 60000, discount: 0, taxRateBp: 0 },
-      { serviceId: 10, description: "10-Session Post-Surgical Rehab Package", quantity: 1, unitPrice: 780000, discount: 40000, taxRateBp: 0 },
+      { serviceId: 1, description: "Physiotherapy Consultation & Treatment", quantity: 1, unitPrice: 60000, discount: 0, taxRateBp: 0 },
+      { serviceId: 10, description: "Knee Replacement Rehabilitation", quantity: 10, unitPrice: 78000, discount: 40000, taxRateBp: 0 },
     ],
     payments: [
       { amount: 400000, method: "UPI", ref: "UPI-439180221", date: shiftDays(t, -18) },
@@ -497,7 +501,7 @@ function buildSeedState(): DemoState {
     patientId: 2,
     date: shiftDays(t, -12),
     notes: "Post-ACL Reconstruction Rehabilitation — 6-session supervised gym & neuromuscular package.",
-    lines: [{ serviceId: 9, description: "6-Session Rehabilitation Package", quantity: 1, unitPrice: 390000, discount: 0, taxRateBp: 0 }],
+    lines: [{ serviceId: 6, description: "Post-Surgical Rehabilitation", quantity: 6, unitPrice: 65000, discount: 0, taxRateBp: 0 }],
     payments: [{ amount: 390000, method: "Card", ref: "POS-8829", date: shiftDays(t, -12) }],
   });
 
@@ -505,7 +509,7 @@ function buildSeedState(): DemoState {
     patientId: 7,
     date: shiftDays(t, -22),
     notes: "Right Shoulder Adhesive Capsulitis — 4 manual & mobility sessions.",
-    lines: [{ serviceId: 7, description: "Shoulder Pain Rehabilitation Session", quantity: 4, unitPrice: 75000, discount: 20000, taxRateBp: 0 }],
+    lines: [{ serviceId: 3, description: "Shoulder Pain Rehabilitation", quantity: 4, unitPrice: 75000, discount: 20000, taxRateBp: 0 }],
     payments: [{ amount: 140000, method: "Cash", date: shiftDays(t, -22) }], // ₹1,400 outstanding (0-30 bucket)
   });
 
@@ -513,7 +517,7 @@ function buildSeedState(): DemoState {
     patientId: 9,
     date: shiftDays(t, -38),
     notes: "Post-Arthroscopic Meniscectomy — 2 follow-up strengthening sessions.",
-    lines: [{ serviceId: 3, description: "Post-Surgical / Joint Replacement Rehab Session", quantity: 2, unitPrice: 85000, discount: 0, taxRateBp: 0 }],
+    lines: [{ serviceId: 9, description: "Meniscus Injury Rehabilitation", quantity: 2, unitPrice: 85000, discount: 0, taxRateBp: 0 }],
     payments: [], // ₹1,700 unpaid (31-60 days bucket)
   });
 
@@ -522,8 +526,8 @@ function buildSeedState(): DemoState {
     date: shiftDays(t, -5),
     notes: "Bilateral Knee Osteoarthritis — Consultation & 4 joint mobility sessions.",
     lines: [
-      { serviceId: 1, description: "Physiotherapy Consultation & Assessment", quantity: 1, unitPrice: 60000, discount: 0, taxRateBp: 0 },
-      { serviceId: 4, description: "Knee Osteoarthritis & Joint Mobility Session", quantity: 4, unitPrice: 70000, discount: 20000, taxRateBp: 0 },
+      { serviceId: 1, description: "Physiotherapy Consultation & Treatment", quantity: 1, unitPrice: 60000, discount: 0, taxRateBp: 0 },
+      { serviceId: 4, description: "Knee Injury Rehabilitation", quantity: 4, unitPrice: 70000, discount: 20000, taxRateBp: 0 },
     ],
     payments: [{ amount: 320000, method: "UPI", ref: "UPI-447112098", date: shiftDays(t, -5) }],
   });
@@ -532,7 +536,7 @@ function buildSeedState(): DemoState {
     patientId: 5,
     date: shiftDays(t, -3),
     notes: "Home Visit Physiotherapy — Post-hip fracture fixation rehabilitation (2 home visits, Royal County JP Nagar).",
-    lines: [{ serviceId: 8, description: "Home Visit Physiotherapy (JP Nagar & nearby)", quantity: 2, unitPrice: 110000, discount: 0, taxRateBp: 0 }],
+    lines: [{ serviceId: 7, description: "Home Visit Physiotherapy", quantity: 2, unitPrice: 110000, discount: 0, taxRateBp: 0 }],
     payments: [], // ₹2,200 unpaid
   });
 
@@ -541,8 +545,8 @@ function buildSeedState(): DemoState {
     date: shiftDays(t, -3),
     notes: "Cervical & Lumbar Postural Pain — Consultation + 3 therapy sessions.",
     lines: [
-      { serviceId: 1, description: "Physiotherapy Consultation & Assessment", quantity: 1, unitPrice: 60000, discount: 0, taxRateBp: 0 },
-      { serviceId: 6, description: "Back & Neck Pain Manual + Exercise Therapy", quantity: 3, unitPrice: 75000, discount: 15000, taxRateBp: 0 },
+      { serviceId: 1, description: "Physiotherapy Consultation & Treatment", quantity: 1, unitPrice: 60000, discount: 0, taxRateBp: 0 },
+      { serviceId: 2, description: "Back and Neck Pain Physiotherapy", quantity: 3, unitPrice: 75000, discount: 15000, taxRateBp: 0 },
     ],
     payments: [{ amount: 270000, method: "Bank transfer", ref: "IMPS-901277", date: shiftDays(t, -2) }],
   });
@@ -553,8 +557,8 @@ function buildSeedState(): DemoState {
     date: t,
     notes: "Sports Injury Rehabilitation — Consultation + 3 ankle/knee stability sessions.",
     lines: [
-      { serviceId: 1, description: "Physiotherapy Consultation & Assessment", quantity: 1, unitPrice: 60000, discount: 0, taxRateBp: 0 },
-      { serviceId: 5, description: "Sports Injury Rehabilitation Session", quantity: 3, unitPrice: 80000, discount: 20000, taxRateBp: 0 },
+      { serviceId: 1, description: "Physiotherapy Consultation & Treatment", quantity: 1, unitPrice: 60000, discount: 0, taxRateBp: 0 },
+      { serviceId: 5, description: "Sports Injury Rehabilitation", quantity: 3, unitPrice: 80000, discount: 20000, taxRateBp: 0 },
     ],
     payments: [{ amount: 280000, method: "UPI", ref: "UPI-449001852", date: t }],
   });
@@ -563,7 +567,7 @@ function buildSeedState(): DemoState {
     patientId: 8,
     date: t,
     notes: "Meniscus Tear Rehabilitation — Follow-up session.",
-    lines: [{ serviceId: 2, description: "Standard Physiotherapy Session (Clinic)", quantity: 1, unitPrice: 70000, discount: 0, taxRateBp: 0 }],
+    lines: [{ serviceId: 9, description: "Meniscus Injury Rehabilitation", quantity: 1, unitPrice: 70000, discount: 0, taxRateBp: 0 }],
     payments: [{ amount: 70000, method: "Cash", date: t }],
   });
 
@@ -571,7 +575,7 @@ function buildSeedState(): DemoState {
     patientId: 10,
     date: t,
     notes: "Home Visit Physiotherapy — Knee arthritis & mobility session (Kothnur Dinne).",
-    lines: [{ serviceId: 8, description: "Home Visit Physiotherapy (JP Nagar & nearby)", quantity: 1, unitPrice: 110000, discount: 0, taxRateBp: 0 }],
+    lines: [{ serviceId: 7, description: "Home Visit Physiotherapy", quantity: 1, unitPrice: 110000, discount: 0, taxRateBp: 0 }],
     payments: [], // ₹1,100 unpaid today
   });
 
@@ -1128,14 +1132,19 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
       })
       .sort((a, c) => c.invoice_date.localeCompare(a.invoice_date) || c.id - a.id);
 
+    const outstandingTotal = filtered.reduce(
+      (sum, i) => sum + (i.status === "unpaid" || i.status === "partial" ? Math.max(0, i.total - i.paid) : 0),
+      0,
+    );
     const items = filtered.slice(offset, offset + limit).map((i) => {
       const p = st.patients.find((x) => x.id === i.patient_id)!;
+      const balance = i.status === "void" ? 0 : Math.max(0, i.total - i.paid);
       return {
-        id: i.id, invoice_no: i.invoice_no, invoice_date: i.invoice_date, total: i.total, paid: i.paid, status: i.status,
+        id: i.id, invoice_no: i.invoice_no, invoice_date: i.invoice_date, total: i.total, paid: i.paid, balance, status: i.status,
         patient_name: p.name, patient_code: p.patient_code, patient_id: p.id,
       };
     });
-    return { total: filtered.length, items } as T;
+    return { total: filtered.length, outstandingTotal, items } as T;
   }
 
   const invVoidMatch = path.match(/^\/invoices\/(\d+)\/void$/);
@@ -1241,7 +1250,36 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
 
   if (m === "POST" && path === "/invoices") {
     const u = assertPerm(st, "invoices.write");
-    const p = st.patients.find((x) => x.id === Number(b.patientId));
+    const now = new Date().toISOString();
+    let p = b.patientId ? st.patients.find((x) => x.id === Number(b.patientId)) : undefined;
+    let createdPatientCode: string | null = null;
+    if (!p && b.newPatient) {
+      assertPerm(st, "patients.write");
+      const npName = String(b.newPatient.name ?? "").trim();
+      if (npName.length < 2) throw new DemoApiError(400, "Enter the patient's name");
+      st.counters["seq:patient"] = (st.counters["seq:patient"] ?? 10) + 1;
+      const code = `NPC-P-${String(st.counters["seq:patient"]).padStart(5, "0")}`;
+      const newPid = st.patients.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
+      p = {
+        id: newPid,
+        patient_code: code,
+        name: npName,
+        phone: b.newPatient.phone?.trim() || null,
+        email: b.newPatient.email?.trim() || null,
+        gender: b.newPatient.gender?.trim() || null,
+        date_of_birth: b.newPatient.dateOfBirth || null,
+        address: b.newPatient.address?.trim() || null,
+        emergency_contact: b.newPatient.emergencyContact?.trim() || null,
+        admin_notes: b.newPatient.adminNotes?.trim() || null,
+        consent_recorded_at: b.newPatient.consentRecorded !== false ? now : null,
+        anonymised_at: null,
+        created_at: now,
+        updated_at: now,
+      };
+      st.patients.push(p);
+      createdPatientCode = code;
+      logAudit(st, u, "patient.create", "patient", newPid, { code, via: "invoice" });
+    }
     if (!p) throw new DemoApiError(400, "Choose a patient");
     if (p.anonymised_at) throw new DemoApiError(409, "Cannot bill an anonymised patient record");
     const taxOn = st.settings.tax.enabled;
@@ -1249,7 +1287,6 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
     const invoiceDate = String(b.invoiceDate || todayIST());
     const invoiceNo = nextDocNo(st, "invoice", invoiceDate);
     const id = st.invoices.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
-    const now = new Date().toISOString();
 
     let paid = 0;
     let receipt: { id: number; receiptNo: string } | null = null;
@@ -1284,7 +1321,7 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
     p.updated_at = now;
     logAudit(st, u, "invoice.create", "invoice", id, { invoiceNo, total: calc.total });
     saveState(st);
-    return { id, invoiceNo, receipt } as T;
+    return { id, invoiceNo, patientId: p.id, createdPatientCode, receipt } as T;
   }
 
   const payIdMatch = path.match(/^\/payments\/(\d+)$/);
@@ -1585,9 +1622,62 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
 
   if (m === "GET" && path === "/inquiries") {
     assertPerm(st, "inquiries.read");
+    const sampleInquiries: AppointmentInquiry[] = [
+      {
+        id: 1,
+        remoteId: 101,
+        reference: "NPC-DEMO-101",
+        visitType: "home",
+        patientName: "Nandini Murthy",
+        mobile: "9845900123",
+        email: "nandini.murthy@example.com",
+        address: "12th Main, Puttenahalli",
+        locality: "J. P. Nagar 7th Phase",
+        pinCode: "560078",
+        preferredDate: shiftDays(todayIST(), 1),
+        preferredTime: "10:30 AM – 11:30 AM",
+        reason: "Home Visit Physiotherapy — Post-knee surgery mobility support (fictional demo inquiry)",
+        notes: "Elevator available; fictional sample submission.",
+        consentAt: new Date().toISOString(),
+        submittedAt: new Date().toISOString(),
+        syncedAt: new Date().toISOString(),
+      },
+      {
+        id: 2,
+        remoteId: 102,
+        reference: "NPC-DEMO-102",
+        visitType: "clinic",
+        patientName: "Vikram Hegde",
+        mobile: "9900811223",
+        email: "vikram.hegde@example.com",
+        address: null,
+        locality: "Arekere",
+        pinCode: "560076",
+        preferredDate: shiftDays(todayIST(), 1),
+        preferredTime: "05:30 PM – 06:30 PM",
+        reason: "Shoulder Pain Rehabilitation — Overhead reaching stiffness (fictional demo inquiry)",
+        notes: null,
+        consentAt: new Date().toISOString(),
+        submittedAt: new Date().toISOString(),
+        syncedAt: new Date().toISOString(),
+      },
+    ];
+    const qFilter = (query.get("q") ?? "").trim().toLowerCase();
+    const vtFilter = query.get("visitType") ?? "";
+    const filtered = sampleInquiries.filter((it) => {
+      if (vtFilter && it.visitType !== vtFilter) return false;
+      if (!qFilter) return true;
+      return (
+        it.patientName.toLowerCase().includes(qFilter) ||
+        it.mobile.includes(qFilter) ||
+        it.reference.toLowerCase().includes(qFilter) ||
+        (it.locality ?? "").toLowerCase().includes(qFilter) ||
+        (it.reason ?? "").toLowerCase().includes(qFilter)
+      );
+    });
     return {
-      items: [],
-      total: 0,
+      items: filtered,
+      total: filtered.length,
       sync: {
         configured: true,
         websiteUrl: "https://namma-physio-centre-psi.vercel.app",
@@ -1595,7 +1685,7 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
         lastSyncAt: new Date().toISOString(),
         lastAttemptAt: new Date().toISOString(),
         lastError: null,
-        totalInquiries: 0,
+        totalInquiries: sampleInquiries.length,
       },
     } as T;
   }
@@ -1608,7 +1698,7 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
       lastSyncAt: new Date().toISOString(),
       lastAttemptAt: new Date().toISOString(),
       lastError: null,
-      totalInquiries: 0,
+      totalInquiries: 2,
     } as T;
   }
   if (m === "POST" && (path === "/inquiries/sync" || path === "/inquiries/connect")) {
@@ -2140,6 +2230,424 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
       saveState(st);
       return loadDemoBillFull(newId) as T;
     }
+  }
+
+  // ---- Secure Data Assistant (Demo Sandbox Parity) ----
+  const fmtDemoInr = (paise: number) => {
+    const r = (Number(paise) || 0) / 100;
+    return "₹" + r.toLocaleString("en-IN", { minimumFractionDigits: r % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
+  };
+  const demoRolePrompts = (role: Role): string[] => {
+    const p: string[] = [];
+    if (can(role, "dashboard.financial")) {
+      p.push("How much revenue did we generate today?");
+      p.push("How much money did we collect this month?");
+    }
+    if (can(role, "appointments.read")) p.push("Show today's appointments");
+    if (can(role, "invoices.read")) p.push("Show all unpaid invoices");
+    if (can(role, "inquiries.read")) p.push("Show the latest website inquiries");
+    if (can(role, "detailed_bills.read")) p.push("Create a detailed physiotherapy bill");
+    return p.slice(0, 5);
+  };
+
+  if (m === "GET" && path === "/assistant/suggestions") {
+    const u = currentUser(st);
+    const t = todayIST();
+    const suggestions: AssistantContextualSuggestion[] = [];
+    if (can(u.role, "appointments.read")) {
+      const todayAppts = st.appointments.filter((a) => a.date === t && (a.status === "requested" || a.status === "confirmed"));
+      if (todayAppts.length > 0) {
+        suggestions.push({
+          id: "today-appointments",
+          title: "Today's appointments",
+          detail: `${todayAppts.length} active session(s) scheduled today.`,
+          badge: `${todayAppts.length} today`,
+          tone: "teal",
+          actionLabel: "Open appointment register",
+          route: "/appointments",
+          query: "Show today's appointments",
+        });
+      }
+    }
+    if (can(u.role, "inquiries.read")) {
+      suggestions.push({
+        id: "website-inquiries",
+        title: "Website inquiries available",
+        detail: "2 sample website inquiries ready for review.",
+        badge: "2 synced",
+        tone: "navy",
+        actionLabel: "View inquiries",
+        route: "/inquiries",
+        query: "Show the latest website inquiries",
+      });
+    }
+    if (can(u.role, "invoices.read")) {
+      const openInvs = st.invoices.filter((i) => (i.status === "unpaid" || i.status === "partial") && i.total - i.paid > 0);
+      const sumDue = openInvs.reduce((s, i) => s + (i.total - i.paid), 0);
+      if (openInvs.length > 0) {
+        suggestions.push({
+          id: "outstanding-payments",
+          title: "Outstanding payments",
+          detail: `${openInvs.length} unpaid or part-paid invoice(s) (${fmtDemoInr(sumDue)} balance).`,
+          badge: fmtDemoInr(sumDue),
+          tone: "rose",
+          actionLabel: "Review balances",
+          route: "/invoices?status=outstanding",
+          query: "Show all unpaid invoices",
+        });
+      }
+    }
+    if (can(u.role, "detailed_bills.read")) {
+      const unsigned = st.detailedBills.filter(
+        (b) => (b.status === "draft" || b.status === "ready_for_signature") && b.superseded_by_id === null,
+      );
+      if (unsigned.length > 0) {
+        suggestions.push({
+          id: "unsigned-detailed-bills",
+          title: "Unsigned detailed bills",
+          detail: `${unsigned.length} Detailed Physiotherapy Bill(s) awaiting signature.`,
+          badge: `${unsigned.length} open`,
+          tone: "amber",
+          actionLabel: "Review documents",
+          route: "/detailed-bills",
+          query: "Show unsigned detailed bills",
+        });
+      }
+    }
+    return { suggestions, prompts: demoRolePrompts(u.role) } as T;
+  }
+
+  if (m === "POST" && path === "/assistant/query") {
+    const u = currentUser(st);
+    const qText = String(b.query ?? "").trim();
+    if (!qText) throw new DemoApiError(400, "Enter a question or topic");
+    const rec = recognizeAssistantIntent(qText);
+    const t = todayIST();
+    const freshness = "Demo sandbox local dataset (fictional sample records)";
+
+    const requireRolePerm = (perm: Permission) => {
+      if (!can(u.role, perm)) {
+        throw new DemoApiError(403, `Your role (${u.role}) does not have permission to access this data.`);
+      }
+    };
+
+    if (rec.intentId === "medical_boundary") {
+      return {
+        ok: true,
+        kind: "medical_boundary",
+        intentId: "medical_boundary",
+        title: "Administrative Software Guide Only",
+        answer:
+          "Secure Data Assistant is an administrative software guide and authorised record-retrieval tool — it does not provide medical diagnoses or clinical treatment advice.",
+        sourceModule: "Clinical Safety Boundary",
+        actions: [{ label: "Go to Dashboard", route: "/", variant: "secondary" }],
+        relatedQuestions: demoRolePrompts(u.role),
+      } as T;
+    }
+
+    if (rec.intentId === "unsupported_feature") {
+      return {
+        ok: true,
+        kind: "unsupported",
+        intentId: "unsupported_feature",
+        title: "Feature not part of Namma Physio Billing",
+        answer:
+          "That capability is not part of this billing software. Namma Physio Billing handles patient records, invoices, payments, date-wise Detailed Physiotherapy Bills, electronic signatures, appointments, and read-only website inquiry sync.",
+        sourceModule: "System Capabilities",
+        actions: [{ label: "Go to Dashboard", route: "/", variant: "secondary" }],
+        relatedQuestions: demoRolePrompts(u.role),
+      } as T;
+    }
+
+    if (rec.intentId === "feature_guide" && rec.featureId) {
+      const feat = FEATURE_REGISTRY.find((f) => f.id === rec.featureId);
+      if (feat) {
+        if (!hasAllPermissions(u.role, feat.requiredPermissions)) {
+          throw new DemoApiError(403, `Your role (${u.role}) does not have permission to access ${feat.title}.`);
+        }
+        return {
+          ok: true,
+          kind: "guide",
+          intentId: `guide:${feat.id}`,
+          title: feat.title,
+          answer: feat.summary,
+          steps: [...feat.steps],
+          sourceModule: feat.module,
+          actions: [
+            ...(feat.walkthroughId
+              ? [{ label: "Start interactive guide", walkthroughId: feat.walkthroughId, route: feat.route, variant: "primary" as const }]
+              : []),
+            { label: "Take me there", route: feat.route, variant: feat.walkthroughId ? ("secondary" as const) : ("primary" as const) },
+          ],
+          relatedQuestions: feat.sampleQuestions.slice(0, 3),
+        } as T;
+      }
+    }
+
+    if (rec.intentId === "revenue_today" || rec.intentId === "revenue_week" || rec.intentId === "revenue_month") {
+      requireRolePerm("dashboard.financial");
+      const from = rec.intentId === "revenue_today" ? t : rec.intentId === "revenue_week" ? shiftDays(t, -6) : t.slice(0, 8) + "01";
+      const invs = st.invoices.filter((i) => i.status !== "void" && i.invoice_date >= from && i.invoice_date <= t);
+      const pays = st.payments.filter((p) => p.paid_on >= from && p.paid_on <= t);
+      const billed = invs.reduce((s, i) => s + i.total, 0);
+      const collected = pays.reduce((s, p) => s + p.amount, 0);
+      const unpaid = invs.filter((i) => i.status === "unpaid" || i.status === "partial").reduce((s, i) => s + (i.total - i.paid), 0);
+      return {
+        ok: true,
+        kind: "data",
+        intentId: rec.intentId,
+        title: rec.intentId === "revenue_today" ? "Today's Revenue & Collections" : rec.intentId === "revenue_week" ? "7-Day Revenue & Collections" : "Monthly Revenue & Collections",
+        answer: `Billed ${fmtDemoInr(billed)} across ${invs.length} invoice(s) and collected ${fmtDemoInr(collected)} across ${pays.length} payment(s). Unpaid balance from this period: ${fmtDemoInr(unpaid)}. (Detailed Physiotherapy Bills are excluded so reimbursement statements never double-count revenue.)`,
+        dateRange: `${from} – ${t}`,
+        sourceModule: "Invoices & Payments (Reports)",
+        freshness,
+        metrics: [
+          { label: "Collected payments", value: fmtDemoInr(collected), tone: "teal" },
+          { label: "Billed on invoices", value: fmtDemoInr(billed) },
+          { label: "Period unpaid", value: fmtDemoInr(unpaid), tone: unpaid > 0 ? "rose" : "default" },
+        ],
+        actions: [{ label: "Open Revenue Report", route: "/reports", variant: "primary" }],
+      } as T;
+    }
+
+    if (rec.intentId === "invoices_unpaid" || rec.intentId === "outstanding_summary") {
+      requireRolePerm("invoices.read");
+      const open = st.invoices.filter((i) => (i.status === "unpaid" || i.status === "partial") && i.total - i.paid > 0);
+      const sumDue = open.reduce((s, i) => s + (i.total - i.paid), 0);
+      return {
+        ok: true,
+        kind: "data",
+        intentId: rec.intentId,
+        title: "Unpaid & Partially Paid Invoices",
+        answer: `${open.length} open invoice(s) with a total outstanding balance of ${fmtDemoInr(sumDue)}.`,
+        dateRange: `As of ${t}`,
+        sourceModule: "Invoices",
+        freshness,
+        metrics: [
+          { label: "Total outstanding", value: fmtDemoInr(sumDue), tone: sumDue > 0 ? "rose" : "teal" },
+          { label: "Open invoices", value: String(open.length) },
+        ],
+        table: {
+          headers: ["Invoice", "Patient", "Date", "Total", "Outstanding"],
+          rightAlignCols: [3, 4],
+          rows: open.slice(0, 6).map((i) => [
+            i.invoice_no,
+            st.patients.find((p) => p.id === i.patient_id)?.name ?? "Patient",
+            i.invoice_date,
+            fmtDemoInr(i.total),
+            fmtDemoInr(i.total - i.paid),
+          ]),
+        },
+        actions: [{ label: "Open Outstanding Invoices", route: "/invoices?status=outstanding", variant: "primary" }],
+      } as T;
+    }
+
+    if (
+      rec.intentId === "appointments_today" ||
+      rec.intentId === "appointments_upcoming" ||
+      rec.intentId === "appointments_completed" ||
+      rec.intentId === "appointments_noshow"
+    ) {
+      requireRolePerm("appointments.read");
+      const rows = st.appointments.filter((a) =>
+        rec.intentId === "appointments_today"
+          ? a.date === t && a.status !== "cancelled"
+          : rec.intentId === "appointments_upcoming"
+            ? a.date >= t && (a.status === "requested" || a.status === "confirmed")
+            : rec.intentId === "appointments_completed"
+              ? a.status === "completed"
+              : a.status === "no_show",
+      );
+      return {
+        ok: true,
+        kind: "data",
+        intentId: rec.intentId,
+        title: rec.intentId === "appointments_today" ? "Today's Appointments" : "Appointments Summary",
+        answer: `${rows.length} matching appointment(s) found.`,
+        dateRange: t,
+        sourceModule: "Appointments",
+        freshness,
+        zeroResult: rows.length === 0,
+        table:
+          rows.length > 0
+            ? {
+                headers: ["Date", "Time", "Patient", "Visit", "Status"],
+                rows: rows.slice(0, 8).map((a) => [
+                  a.date,
+                  a.time,
+                  st.patients.find((p) => p.id === a.patient_id)?.name ?? "Patient",
+                  a.visit_type,
+                  a.status,
+                ]),
+              }
+            : undefined,
+        actions: [{ label: "Open Appointments", route: "/appointments", variant: "primary" }],
+      } as T;
+    }
+
+    if (rec.intentId === "top_services") {
+      requireRolePerm("reports.read");
+      const totals = new Map<string, { qty: number; total: number }>();
+      for (const inv of st.invoices) {
+        if (inv.status === "void") continue;
+        for (const it of st.invoiceItems.filter((x) => x.invoice_id === inv.id)) {
+          const cur = totals.get(it.description) ?? { qty: 0, total: 0 };
+          cur.qty += it.quantity;
+          cur.total += it.total;
+          totals.set(it.description, cur);
+        }
+      }
+      const sorted = [...totals.entries()].sort((a, b) => b[1].total - a[1].total);
+      return {
+        ok: true,
+        kind: "data",
+        intentId: "top_services",
+        title: "Top Physiotherapy Services by Revenue",
+        answer: sorted[0] ? `Top service is "${sorted[0][0]}" (${fmtDemoInr(sorted[0][1].total)}).` : "Zero billed services.",
+        sourceModule: "Reports → Services",
+        freshness,
+        chart: sorted.slice(0, 5).map(([label, v]) => ({ label, value: v.total, formatted: fmtDemoInr(v.total) })),
+        actions: [{ label: "Open Services Report", route: "/reports?tab=services", variant: "primary" }],
+      } as T;
+    }
+
+    if (
+      rec.intentId === "inquiries_summary" ||
+      rec.intentId === "inquiries_home" ||
+      rec.intentId === "inquiries_clinic" ||
+      rec.intentId === "inquiries_lookup" ||
+      rec.intentId === "inquiries_sync_status"
+    ) {
+      requireRolePerm("inquiries.read");
+      return {
+        ok: true,
+        kind: "data",
+        intentId: rec.intentId,
+        title: "Website Appointment Inquiries",
+        answer: "2 sample website inquiries are stored locally in this demo (1 Home visit, 1 Clinic visit).",
+        sourceModule: "Appointment Inquiries",
+        freshness,
+        actions: [{ label: "Open Appointment Inquiries", route: "/inquiries", variant: "primary" }],
+      } as T;
+    }
+
+    if (rec.intentId === "detailed_bills_status") {
+      requireRolePerm("detailed_bills.read");
+      const active = st.detailedBills.filter((x) => x.superseded_by_id === null);
+      return {
+        ok: true,
+        kind: "data",
+        intentId: "detailed_bills_status",
+        title: "Detailed Physiotherapy Bills",
+        answer: `${active.length} active Detailed Physiotherapy Bill(s) on file (excluded from invoice revenue totals).`,
+        sourceModule: "Detailed Physiotherapy Bills",
+        freshness,
+        table: {
+          headers: ["Bill No", "Patient", "Sessions", "Amount", "Status"],
+          rightAlignCols: [2, 3],
+          rows: active.map((d) => [d.bill_no, d.patient_name, d.total_sessions, fmtDemoInr(d.total_amount), d.status]),
+        },
+        actions: [{ label: "Open Detailed Bills", route: "/detailed-bills", variant: "primary" }],
+      } as T;
+    }
+
+    if (rec.intentId === "patient_clinical_notes") {
+      requireRolePerm("clinical.read");
+    }
+    if (rec.intentId === "backups_status") {
+      requireRolePerm("backups.manage");
+      return {
+        ok: true,
+        kind: "data",
+        intentId: "backups_status",
+        title: "Backup Status",
+        answer: `${st.backups.length} backup snapshots available in demo state.`,
+        sourceModule: "Settings → Backups",
+        freshness,
+        actions: [{ label: "Open Backup Settings", route: "/settings?tab=backups", variant: "primary" }],
+      } as T;
+    }
+    if (rec.intentId === "audit_recent") {
+      requireRolePerm("audit.read");
+    }
+
+    if (rec.intentId === "patient_lookup") {
+      requireRolePerm("patients.read");
+      const q = (rec.entityQuery ?? "").toLowerCase();
+      const matches = st.patients.filter(
+        (p) =>
+          !p.anonymised_at &&
+          (!q || p.name.toLowerCase().includes(q) || p.patient_code.toLowerCase().includes(q) || (p.phone ?? "").replace(/\D/g, "").includes(q.replace(/\D/g, ""))),
+      );
+      if (!q) {
+        return {
+          ok: true,
+          kind: "guide",
+          intentId: "patient_lookup",
+          title: "Find an Existing Patient",
+          answer: `${st.patients.length} sample patients are registered. Try "Find patient Raghavendra" or open Patients.`,
+          sourceModule: "Patients",
+          actions: [{ label: "Open Patients", route: "/patients", variant: "primary" }],
+        } as T;
+      }
+      if (matches.length === 0) {
+        return {
+          ok: true,
+          kind: "data",
+          intentId: "patient_lookup",
+          title: "No Matching Patient",
+          answer: `Zero patients matched "${rec.entityQuery}".`,
+          sourceModule: "Patients",
+          zeroResult: true,
+          actions: [{ label: "Open Patients", route: "/patients", variant: "primary" }],
+        } as T;
+      }
+      if (matches.length > 1) {
+        return {
+          ok: true,
+          kind: "disambiguation",
+          intentId: "patient_lookup",
+          title: `Multiple Patients Match "${rec.entityQuery}"`,
+          answer: `Select one of the ${matches.length} matching patients:`,
+          sourceModule: "Patients",
+          disambiguation: matches.slice(0, 6).map((m) => ({
+            label: `${m.name} (${m.patient_code})`,
+            sublabel: m.phone ?? "No phone",
+            route: `/patients/${m.id}`,
+            followUpQuery: `Find patient ${m.patient_code}`,
+          })),
+          actions: [{ label: "Open Patients", route: "/patients", variant: "secondary" }],
+        } as T;
+      }
+      const p = matches[0];
+      return {
+        ok: true,
+        kind: "data",
+        intentId: "patient_lookup",
+        title: `${p.name} (${p.patient_code})`,
+        answer: `${p.name} (${p.phone ?? "—"}) found in Patients.`,
+        sourceModule: "Patients",
+        freshness,
+        actions: [{ label: "Open Patient Profile", route: `/patients/${p.id}`, variant: "primary" }],
+      } as T;
+    }
+
+    const permitted = getPermittedFeatures(u.role).slice(0, 4);
+    return {
+      ok: true,
+      kind: "fallback",
+      intentId: "unknown",
+      title: "Here is what I can help you with",
+      answer: "Choose one of the clinic workflows or questions below, or switch to Guide Me to search every feature.",
+      sourceModule: "Secure Data Assistant",
+      actions: permitted.map((f, i) => ({
+        label: f.title,
+        route: f.route,
+        walkthroughId: f.walkthroughId,
+        variant: i === 0 ? ("primary" as const) : ("secondary" as const),
+      })),
+      relatedQuestions: demoRolePrompts(u.role),
+    } as T;
   }
 
   throw new DemoApiError(404, `Demo endpoint not implemented: ${m} ${path}`);

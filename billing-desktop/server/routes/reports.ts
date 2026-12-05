@@ -115,14 +115,23 @@ export function reportRoutes(ctx: Ctx) {
 
   r.get("/reports/outstanding", async (_req, res) => {
     const t = today();
-    const rows = (await ctx.db
+    const rawRows = (await ctx.db
       .prepare(
-        `SELECT i.id, i.invoice_no, i.invoice_date, i.total, i.paid, i.total - i.paid AS balance, i.status,
+        `SELECT i.id, i.invoice_no, i.invoice_date, i.total, i.paid, GREATEST(0, i.total - i.paid) AS balance, i.status,
                 p.name AS patient_name, p.patient_code, p.phone AS patient_phone,
-                (?::date - i.invoice_date::date) AS age_days
-         FROM invoices i JOIN patients p ON p.id = i.patient_id WHERE i.status IN ('unpaid','partial') ORDER BY i.invoice_date`,
+                GREATEST(0, (?::date - i.invoice_date::date)) AS age_days
+         FROM invoices i JOIN patients p ON p.id = i.patient_id
+         WHERE i.status IN ('unpaid','partial') AND (i.total - i.paid) > 0
+         ORDER BY i.invoice_date ASC, i.id DESC`,
       )
-      .all(t)) as { balance: number; age_days: number }[];
+      .all(t)) as Record<string, unknown>[];
+    const rows = rawRows.map((r) => ({
+      ...r,
+      total: Number(r.total ?? 0),
+      paid: Number(r.paid ?? 0),
+      balance: Number(r.balance ?? 0),
+      age_days: Number(r.age_days ?? 0),
+    }));
     const buckets = { "0-30": 0, "31-60": 0, "61-90": 0, "90+": 0 };
     for (const r of rows) {
       const k = r.age_days <= 30 ? "0-30" : r.age_days <= 60 ? "31-60" : r.age_days <= 90 ? "61-90" : "90+";
@@ -170,14 +179,22 @@ export function reportRoutes(ctx: Ctx) {
 
   r.get("/reports/patients", async (req, res) => {
     const { from, to } = range(req.query);
-    const rows = (await ctx.db
+    const raw = (await ctx.db
       .prepare(
         `SELECT p.id, p.patient_code, p.name, COUNT(i.id) invoices, COALESCE(SUM(i.total),0) billed, COALESCE(SUM(i.paid),0) paid,
-                COALESCE(SUM(i.total - i.paid),0) outstanding, MAX(i.invoice_date) last_invoice
+                COALESCE(SUM(CASE WHEN i.status IN ('unpaid','partial') THEN i.total - i.paid ELSE 0 END), 0) outstanding,
+                MAX(i.invoice_date) last_invoice
          FROM patients p JOIN invoices i ON i.patient_id = p.id
          WHERE i.status != 'void' AND i.invoice_date BETWEEN ? AND ? GROUP BY p.id ORDER BY billed DESC`,
       )
-      .all(from, to));
+      .all(from, to)) as Record<string, unknown>[];
+    const rows = raw.map((r) => ({
+      ...r,
+      invoices: Number(r.invoices ?? 0),
+      billed: Number(r.billed ?? 0),
+      paid: Number(r.paid ?? 0),
+      outstanding: Number(r.outstanding ?? 0),
+    }));
     res.json({ from, to, rows });
   });
 

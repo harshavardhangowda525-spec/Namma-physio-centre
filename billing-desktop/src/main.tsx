@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { HashRouter, Route, Routes } from "react-router";
 import "./styles.css";
 import { AuthProvider, useAuth } from "./auth";
+import { AssistantProvider } from "./assistant";
 import { Layout } from "./layout";
 import { ChangePasswordPage, LoginPage, SetupPage } from "./pages/login";
 import { DashboardPage } from "./pages/dashboard";
@@ -21,28 +22,34 @@ function Gate() {
   const { ready, user, needsSetup } = useAuth();
   if (!ready) return <div className="grid min-h-screen place-items-center text-muted">Loading…</div>;
   if (needsSetup) return <SetupPage />;
-  if (!user) return <LoginPage />;
+  if (!user) return (
+    <AssistantProvider>
+      <LoginPage />
+    </AssistantProvider>
+  );
   if (user.mustChangePassword) return <ChangePasswordPage forced />;
   return (
-    <Routes>
-      <Route element={<Layout />}>
-        <Route index element={<DashboardPage />} />
-        <Route path="patients" element={<PatientsPage />} />
-        <Route path="patients/:id" element={<PatientDetailPage />} />
-        <Route path="invoices" element={<InvoicesPage />} />
-        <Route path="invoices/new" element={<InvoiceEditorPage />} />
-        <Route path="invoices/:id/edit" element={<InvoiceEditorPage />} />
-        <Route path="invoices/:id" element={<InvoiceViewPage />} />
-        <Route path="detailed-bills" element={<DetailedBillsPage />} />
-        <Route path="detailed-bills/new" element={<DetailedBillBuilderPage />} />
-        <Route path="detailed-bills/:id" element={<DetailedBillBuilderPage />} />
-        <Route path="receipts/:id" element={<ReceiptViewPage />} />
-        <Route path="appointments" element={<AppointmentsPage />} />
-        <Route path="inquiries" element={<AppointmentInquiriesPage />} />
-        <Route path="reports" element={<ReportsPage />} />
-        <Route path="settings" element={<SettingsPage />} />
-      </Route>
-    </Routes>
+    <AssistantProvider>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route index element={<DashboardPage />} />
+          <Route path="patients" element={<PatientsPage />} />
+          <Route path="patients/:id" element={<PatientDetailPage />} />
+          <Route path="invoices" element={<InvoicesPage />} />
+          <Route path="invoices/new" element={<InvoiceEditorPage />} />
+          <Route path="invoices/:id/edit" element={<InvoiceEditorPage />} />
+          <Route path="invoices/:id" element={<InvoiceViewPage />} />
+          <Route path="detailed-bills" element={<DetailedBillsPage />} />
+          <Route path="detailed-bills/new" element={<DetailedBillBuilderPage />} />
+          <Route path="detailed-bills/:id" element={<DetailedBillBuilderPage />} />
+          <Route path="receipts/:id" element={<ReceiptViewPage />} />
+          <Route path="appointments" element={<AppointmentsPage />} />
+          <Route path="inquiries" element={<AppointmentInquiriesPage />} />
+          <Route path="reports" element={<ReportsPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+        </Route>
+      </Routes>
+    </AssistantProvider>
   );
 }
 
