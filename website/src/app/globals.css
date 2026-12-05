@@ -97,7 +97,7 @@
     @apply inline-flex items-center gap-2 rounded-full border border-teal-200/70 bg-teal-50/80 px-3.5 py-1.5 text-xs font-semibold tracking-[0.14em] text-teal-700 uppercase;
   }
   .eyebrow-services {
-    @apply px-5 py-2 text-sm sm:px-6 sm:text-base;
+    @apply px-7 py-2.5 text-lg sm:px-9 sm:py-3 sm:text-xl;
   }
   .section-title {
     @apply text-3xl leading-[1.1] font-medium sm:text-4xl lg:text-5xl;
