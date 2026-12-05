@@ -58,7 +58,12 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Nov 30, night): billing app goes ONLINE (owner approved)
+## Latest changes (Dec 5): Hostinger package for the website
+- User is moving the **public website** to Hostinger (plan with Node.js apps). Added `website/HOSTINGER-DEPLOY.md` (build settings, env vars, domain + OAuth redirect updates, optional cron) and `engines.node >=20.9` in `website/package.json`.
+- Zip is built from git (`git archive HEAD:website`), so it never contains `.env`, `node_modules` or `.next`. Rebuild with: `git archive --format=zip -o deploy/namma-physio-website-hostinger.zip HEAD:website` (the `deploy/` folder is gitignored).
+- Pending from the user: Google review/API setup at the clinic (steps in `docs/GOOGLE-REVIEWS-SETUP.md`); website env vars `GOOGLE_OAUTH_CLIENT_ID/SECRET` still missing.
+
+## Changes (Nov 30, night): billing app goes ONLINE (owner approved)
 - **Why:** Dr. Sunil uses billing on his phone; the GitHub Pages link is only a demo (sessionStorage, public). Chosen: free Vercel + Neon, one system for phone and laptop (desktop version retired for day-to-day use).
 - **Infra:** Neon project `namma-physio-billing` (id `sparkling-glitter-84286325`, region **Singapore** `aws-ap-southeast-1`; Mumbai not available on this account), db `billing`. Vercel project `namma-physio-billing` (root `billing-desktop/`), env: `DATABASE_URL`, `NPB_PUBLIC_ORIGIN=https://namma-physio-billing.vercel.app`, `NPB_SECRET_KEY`, `NPB_SETUP_CODE`, `CRON_SECRET`.
 - **Code:** `server/db.ts` rewritten: async adapter (prepare→get/all/run, transaction via AsyncLocalStorage) over `pg` (Neon) or PGlite (local/tests/desktop); SQLite DDL auto-converted (`toPgDdl`), `?`/`@name`→`$n`, LIKE→ILIKE, INSERT returns id. All routes converted with a TS-compiler codemod (every DB call awaited). Reports use `to_char`/date math. Usernames case-insensitive (`lower()` unique index).
