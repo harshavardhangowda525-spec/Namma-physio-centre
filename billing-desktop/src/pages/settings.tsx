@@ -1,3 +1,4 @@
+import { downloadLetterheadTestPdf } from "../pdf";
 import { AlertTriangle, CheckCircle2, FolderOpen, HardDrive, PenTool, Plus, RotateCcw, ShieldCheck, Trash2, Upload, X, Download } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
@@ -215,6 +216,39 @@ function SettingsForm({ tab }: { tab: "clinic" | "invoice" | "catalogue" | "priv
               <Field label="Tax note on invoice" className="md:col-span-3"><input className="input" value={s.tax.note} onChange={(e) => up("tax", { note: e.target.value })} /></Field>
             </div>
           )}
+        </Section>
+        <Section
+          title="Clinic letterhead pad"
+          desc="Your printed pads already show the clinic name and logo at the top and the phone, email and address band at the bottom. When this is on, bills, invoices and receipts print only in the blank space between, with no clinic heading of their own."
+        >
+          {(() => {
+            const lh = s.invoice.letterhead ?? { enabled: true, topMm: 45, bottomMm: 48 };
+            const setLh = (patch: Partial<typeof lh>) => up("invoice", { letterhead: { ...lh, ...patch } });
+            return (
+              <div className="space-y-4">
+                <label className="flex items-center gap-2 text-sm font-semibold text-navy-900">
+                  <input type="checkbox" className="h-5 w-5 accent-teal-600" checked={lh.enabled} onChange={(e) => setLh({ enabled: e.target.checked })} />
+                  Print on clinic letterhead pad (A4)
+                </label>
+                {lh.enabled && (
+                  <>
+                    <div className="grid gap-4 sm:grid-cols-2 md:max-w-lg">
+                      <Field label="Space for printed header (mm)" hint="From the top edge of the page to just below the green line">
+                        <input className="input" type="number" min={0} max={120} value={lh.topMm} onChange={(e) => setLh({ topMm: Math.max(0, Math.min(120, Math.round(Number(e.target.value) || 0))) })} />
+                      </Field>
+                      <Field label="Space for printed footer (mm)" hint="From the bottom edge of the page to just above the green band">
+                        <input className="input" type="number" min={0} max={120} value={lh.bottomMm} onChange={(e) => setLh({ bottomMm: Math.max(0, Math.min(120, Math.round(Number(e.target.value) || 0))) })} />
+                      </Field>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button variant="secondary" onClick={() => downloadLetterheadTestPdf(s)}><Download className="h-4 w-4" /> Download alignment test page</Button>
+                      <p className="text-xs text-muted">Print it on one pad sheet: the dashed lines must sit just inside the printed header and footer. Adjust the numbers, save, and test again.</p>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })()}
         </Section>
         <Section title="Layout">
           <div className="grid gap-4 md:grid-cols-2">

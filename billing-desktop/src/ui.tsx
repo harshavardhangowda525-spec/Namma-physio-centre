@@ -292,3 +292,16 @@ export function FitToWidth({ width, children }: { width: number; children: React
     </div>
   );
 }
+
+/**
+ * Clinic letterhead pad: when enabled, printing leaves the pre-printed header/footer areas blank on
+ * EVERY page (browser @page margins), and on screen the sheet shows those areas as padding.
+ */
+export function letterheadStyle(lh: { enabled: boolean; topMm: number; bottomMm: number } | undefined, sidePadMm: number) {
+  if (!lh?.enabled) return { on: false as const, sheetStyle: undefined, printCss: null as string | null };
+  return {
+    on: true as const,
+    sheetStyle: { paddingTop: `${lh.topMm}mm`, paddingBottom: `${lh.bottomMm}mm`, paddingLeft: `${sidePadMm}mm`, paddingRight: `${sidePadMm}mm` },
+    printCss: `@media print { @page { size: A4; margin: ${lh.topMm}mm 0 ${lh.bottomMm}mm 0; } .print-area.letterhead { padding-top: 0 !important; padding-bottom: 0 !important; min-height: 0 !important; } }`,
+  };
+}

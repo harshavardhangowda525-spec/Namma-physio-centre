@@ -33,6 +33,15 @@ export const settingsSchema = z.object({
     showSignature: z.boolean(),
     showStamp: z.boolean(),
     defaultFormat: z.enum(["a4", "receipt"]),
+    /** Print on the clinic's pre-printed letterhead pad: no clinic name/address/footer, content kept between the margins. */
+    letterhead: z
+      .object({
+        enabled: z.boolean(),
+        topMm: z.number().int().min(0).max(120),
+        bottomMm: z.number().int().min(0).max(120),
+      })
+      .optional()
+      .default({ enabled: true, topMm: 45, bottomMm: 48 }),
   }),
   tax: z.object({
     enabled: z.boolean(),
@@ -82,6 +91,7 @@ export const defaultSettings: Settings = {
     showSignature: true,
     showStamp: true,
     defaultFormat: "a4",
+    letterhead: { enabled: true, topMm: 45, bottomMm: 48 },
   },
   tax: { enabled: false, label: "GST", defaultRateBp: 0, note: "" },
   paymentMethods: ["Cash", "UPI", "Bank transfer", "Card"],

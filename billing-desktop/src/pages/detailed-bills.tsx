@@ -61,6 +61,7 @@ import {
   useToast,
   FilterBar,
   FitToWidth,
+  letterheadStyle,
   MobileList,
   MobileRow,
 } from "../ui";
@@ -499,6 +500,7 @@ export function DetailedBillBuilderPage() {
   const { can } = useAuth();
 
   const { data: settings } = useLoad(() => get<Settings>("/settings"), []);
+  const billLh = letterheadStyle(settings?.invoice.letterhead, 20);
 
   const [billId, setBillId] = useState<number | null>(id ? Number(id) : null);
   const [version, setVersion] = useState(1);
@@ -1442,10 +1444,11 @@ export function DetailedBillBuilderPage() {
         /* ---------------- EXACT REFERENCE-MATCHED A4 PREVIEW & PRINT AREA ---------------- */
         <div className="pb-8"><FitToWidth width={794}>
           <div
-            className="print-area card mx-auto min-h-[297mm] w-[210mm] bg-white p-[18mm] text-black"
-            style={{ fontFamily: "'Times New Roman', Times, Georgia, serif", printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
+            className={`print-area card mx-auto min-h-[297mm] w-[210mm] bg-white p-[18mm] text-black ${billLh.on ? "letterhead" : ""}`}
+            style={{ fontFamily: "'Times New Roman', Times, Georgia, serif", printColorAdjust: "exact", WebkitPrintColorAdjust: "exact", ...billLh.sheetStyle }}
           >
-            {settings && (
+            {billLh.printCss && <style>{billLh.printCss}</style>}
+            {settings && !billLh.on && (
               <div className="mb-4 text-center">
                 <p className="text-lg font-bold tracking-wide uppercase">{settings.clinic.name}</p>
                 <p className="text-xs text-neutral-700">

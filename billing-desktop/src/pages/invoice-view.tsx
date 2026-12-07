@@ -8,7 +8,7 @@ import { del, get, post, saveAsPdf } from "../api";
 import { useAuth } from "../auth";
 import { downloadInvoicePdf, downloadReceiptPdf } from "../pdf";
 import { DocumentSignatureModal, RenderedSignatureBlock } from "../signature-pad";
-import { Button, ErrorNote, Field, FitToWidth, MobileList, MobileRow, Modal, MoneyInput, StatusBadge, fmtDate, money, todayLocal, useLoad, useToast } from "../ui";
+import { Button, ErrorNote, Field, FitToWidth, letterheadStyle, MobileList, MobileRow, Modal, MoneyInput, StatusBadge, fmtDate, money, todayLocal, useLoad, useToast } from "../ui";
 import { BRAND_LOGO } from "../brand";
 
 type Inv = {
@@ -40,12 +40,14 @@ function ClinicHeader({ s, compact }: { s: Settings; compact?: boolean }) {
   );
 }
 
-function Paper({ children, format }: { children: ReactNode; format: "a4" | "receipt" }) {
+function Paper({ children, format, s }: { children: ReactNode; format: "a4" | "receipt"; s?: Settings }) {
+  const lh = format === "a4" ? letterheadStyle(s?.invoice.letterhead, 16) : letterheadStyle(undefined, 0);
   const sheet = (
     <div
-      className={`print-area card mx-auto bg-white text-ink ${format === "a4" ? "min-h-[297mm] w-[210mm] p-[16mm]" : "w-[80mm] p-[5mm] font-mono text-[11px]"}`}
-      style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact" }}
+      className={`print-area card mx-auto bg-white text-ink ${lh.on ? "letterhead" : ""} ${format === "a4" ? "min-h-[297mm] w-[210mm] p-[16mm]" : "w-[80mm] p-[5mm] font-mono text-[11px]"}`}
+      style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact", ...lh.sheetStyle }}
     >
+      {lh.printCss && <style>{lh.printCss}</style>}
       {children}
     </div>
   );
@@ -141,11 +143,11 @@ export function InvoiceViewPage() {
 
       <div className={fmt === "receipt" ? "receipt-print" : ""}>
         {fmt === "a4" ? (
-          <Paper format="a4">
+          <Paper format="a4" s={s}>
             <div className="relative flex h-full flex-col">
               {isVoid && <div className="pointer-events-none absolute inset-0 grid place-items-center text-[120px] font-bold text-rose-500/15 -rotate-12">VOID</div>}
-              <div className="flex items-start justify-between border-b-2 border-navy-900 pb-6">
-                <ClinicHeader s={s} />
+              <div className={`flex items-start justify-between border-b-2 border-navy-900 ${s.invoice.letterhead?.enabled ? "pb-4" : "pb-6"}`}>
+                {s.invoice.letterhead?.enabled ? <div /> : <ClinicHeader s={s} />}
                 <div className="text-right">
                   <p className="text-xs font-semibold tracking-[0.25em] text-teal-700 uppercase">Invoice</p>
                   <p className="mt-1 text-lg font-semibold text-navy-900">{inv.invoice_no}</p>
@@ -214,10 +216,12 @@ export function InvoiceViewPage() {
                 stampDataUrl={s.clinic.stampDataUrl}
                 signature={activeSig}
               />
-              <div className="mt-auto border-t border-line pt-4 text-center text-xs text-muted">
-                {s.invoice.footerNote && <p className="font-medium text-navy-800">{s.invoice.footerNote}</p>}
-                {s.invoice.terms && <p className="mt-1">{s.invoice.terms}</p>}
-              </div>
+              {!s.invoice.letterhead?.enabled && (
+                <div className="mt-auto border-t border-line pt-4 text-center text-xs text-muted">
+                  {s.invoice.footerNote && <p className="font-medium text-navy-800">{s.invoice.footerNote}</p>}
+                  {s.invoice.terms && <p className="mt-1">{s.invoice.terms}</p>}
+                </div>
+              )}
             </div>
           </Paper>
         ) : (
@@ -364,6 +368,7 @@ export function ReceiptViewPage() {
   if (!p || !s) return <p className="text-muted">Loading…</p>;
   const activeSig = sigOverride ?? sigRes?.signature ?? null;
   const pdfName = `Receipt ${p.receipt_no.replace(/\//g, "-")} ${p.patient_name}.pdf`;
+  const rlh = letterheadStyle(s.invoice.letterhead, 16);
   const receiptPdf = () => {
     if (window.desktop) return void saveAsPdf(pdfName);
     downloadReceiptPdf({ ...p, signature: activeSig }, s, pdfName);
@@ -401,9 +406,10 @@ export function ReceiptViewPage() {
         {!activeSig && can("signatures.manage") && <Button variant="secondary" className="!px-2" onClick={() => setSigning(true)}><PenTool className="h-4 w-4" /> Sign</Button>}
       </MobileActionBar>
       <div className="pb-6"><FitToWidth width={794}>
-        <div className="print-area card mx-auto w-[210mm] bg-white p-[16mm]">
-          <div className="flex items-start justify-between border-b-2 border-navy-900 pb-6">
-            <ClinicHeader s={s} />
+        <div className={`print-area card mx-auto w-[210mm] bg-white p-[16mm] ${rlh.on ? "letterhead" : ""}`} style={rlh.sheetStyle}>
+          {rlh.printCss && <style>{rlh.printCss}</style>}
+          <div className={`flex items-start justify-between border-b-2 border-navy-900 ${rlh.on ? "pb-4" : "pb-6"}`}>
+            {rlh.on ? <div /> : <ClinicHeader s={s} />}
             <div className="text-right">
               <p className="text-xs font-semibold tracking-[0.25em] text-teal-700 uppercase">Payment receipt</p>
               <p className="mt-1 text-lg font-semibold text-navy-900">{p.receipt_no}</p>
@@ -430,7 +436,7 @@ export function ReceiptViewPage() {
             stampDataUrl={s.clinic.stampDataUrl}
             signature={activeSig}
           />
-          <p className="mt-10 border-t border-line pt-4 text-center text-xs text-muted">{s.invoice.footerNote}</p>
+          {!rlh.on && <p className="mt-10 border-t border-line pt-4 text-center text-xs text-muted">{s.invoice.footerNote}</p>}
         </div>
       </FitToWidth></div>
 

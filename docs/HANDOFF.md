@@ -62,7 +62,14 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Dec 5): Hostinger package for the website
+## Latest changes (Dec 7): print on the clinic's pre-printed letterhead pad
+- Client prints bills on A4 pads with the clinic name/logo printed at the top and phone/email/address band at the bottom (photo shared Dec 7; pad also shows **"Dr. Sunil Kumar PT, MIAP"** and a second number **+91 78921 03708**).
+- New setting `invoice.letterhead {enabled, topMm, bottomMm}` (default **on, 45 mm / 48 mm**) in `billing-desktop/server/settings.ts`; Settings → Invoices & tax → "Clinic letterhead pad" with an **alignment test page** (`downloadLetterheadTestPdf`).
+- `src/pdf.ts`: `letterheadArea()`; detailed bill, invoice and receipt PDFs skip the clinic header/footer/terms and stay between the margins; detailed bill uses compact rows in this mode so **15 dates + totals + signature fit one sheet**; page numbers bottom-left. HTML print views (invoice, receipt, detailed bill preview) hide the clinic header and use `@page` margins (`letterheadStyle()` in `src/ui.tsx`) so every printed page keeps the gaps.
+- Verified with rendered PDFs overlaid on the pre-printed zones (15, 16, 30 sessions; invoice; receipt) and letterhead-off output unchanged. 65/65 tests.
+- Next: print the alignment test page on a real pad and fine-tune the mm values if needed.
+
+## Changes (Dec 5): Hostinger package for the website
 - User is moving the **public website** to Hostinger (plan with Node.js apps). Added `website/HOSTINGER-DEPLOY.md` (build settings, env vars, domain + OAuth redirect updates, optional cron) and `engines.node >=20.9` in `website/package.json`.
 - Zip is built from git (`git archive HEAD:website`), so it never contains `.env`, `node_modules` or `.next`. Rebuild with: `git archive --format=zip -o deploy/namma-physio-website-hostinger.zip HEAD:website` (the `deploy/` folder is gitignored).
 - Pending from the user: Google review/API setup at the clinic (steps in `docs/GOOGLE-REVIEWS-SETUP.md`); website env vars `GOOGLE_OAUTH_CLIENT_ID/SECRET` still missing.
