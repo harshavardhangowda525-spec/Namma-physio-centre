@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, CalendarPlus, FilePlus2, FileSpreadsheet, FileText, Inbox, LayoutDashboard, LogOut, MoreHorizontal, Plus, RotateCcw, Settings, ShieldCheck, Sparkles, UserPlus, Users, WifiOff, X } from "lucide-react";
+import { BarChart3, CalendarDays, CalendarPlus, FilePlus2, FileSpreadsheet, FileText, Inbox, LayoutDashboard, LogOut, MoreHorizontal, PenTool, Plus, RotateCcw, Settings, ShieldCheck, Sparkles, UserPlus, Users, WifiOff, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { Role, SessionUser } from "../shared/types";
@@ -15,7 +15,8 @@ export function Layout() {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [quick, setQuick] = useState(false);
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const onSignTab = pathname === "/settings" && /tab=sign\b/.test(search);
   useEffect(() => {
     setOpen(false);
     setQuick(false);
@@ -39,6 +40,7 @@ export function Layout() {
     { to: "/appointments", label: "Appointments", icon: CalendarDays, show: can("appointments.read") },
     { to: "/inquiries", label: "Appointment Inquiries", icon: Inbox, show: canReadInquiries },
     { to: "/reports", label: "Reports", icon: BarChart3, show: can("reports.read") },
+    { to: "/settings?tab=sign", label: "Sign & stamp", icon: PenTool, show: can("signatures.manage") || can("settings.write") },
     { to: "/settings", label: "Settings", icon: Settings, show: true },
   ];
 
@@ -89,7 +91,7 @@ export function Layout() {
             to={n.to}
             end={n.to === "/"}
             onClick={() => setOpen(false)}
-            className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-3 text-[15px] lg:py-2.5 lg:text-sm font-medium transition ${isActive ? "bg-navy-900 text-white shadow-sm" : "text-navy-800 hover:bg-teal-50 hover:text-teal-700"}`}
+            className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-3 text-[15px] lg:py-2.5 lg:text-sm font-medium transition ${(n.to.startsWith("/settings") ? isActive && (n.to.includes("tab=sign") === onSignTab) : isActive) ? "bg-navy-900 text-white shadow-sm" : "text-navy-800 hover:bg-teal-50 hover:text-teal-700"}`}
           >
             <n.icon className="h-[18px] w-[18px] shrink-0" /> {n.label}
           </NavLink>

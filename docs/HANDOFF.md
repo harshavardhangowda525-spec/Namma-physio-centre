@@ -63,6 +63,7 @@ to main (and keep feat/client-enhancements-v2 in sync).
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
 ## Latest changes (Dec 8): standard session price ₹500
+- "Sign & stamp" is now its own item in the main menu (sidebar / More drawer), for doctor and admin logins.
 - Owner decision: every service, and the default detailed-bill session charge, start at **₹500** instead of ₹1,200. It can still be changed per line on each bill, and in Settings → Services / Invoices & tax.
 - Code defaults: `shared/website-services.ts`, `server/settings.ts`, the invoice editor, detailed bills and the demo. **Migration 6** (`server/db.ts`) updates live data: services still at ₹1,200 become ₹500, and the stored `defaultSessionChargePaise` goes 120000 → 50000. Prices set to anything else, and existing bills, are untouched. New test, 69/69.
 
