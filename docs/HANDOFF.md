@@ -1,6 +1,6 @@
 # Handoff: current state & next steps
 
-_Last updated: 2026-12-04 (implemented privacy-first Secure Data Assistant & interactive software guidance system across `billing-desktop/`, consolidated invoice line selector to a single website-services dropdown, and added duplicate-checked inquiry-to-patient prefill enrollment). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
+_Last updated: 2026-12-08 (website reviews: hide 1-2 star review cards, newest first; Hostinger update steps). Previous: 2026-12-04 (implemented privacy-first Secure Data Assistant & interactive software guidance system across `billing-desktop/`, consolidated invoice line selector to a single website-services dropdown, and added duplicate-checked inquiry-to-patient prefill enrollment). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
 
 ## Billing performance update (December 4)
 - The dashboard now groups the full monthly trend in one query. Patient pagination happens before invoice aggregation. An up-to-date database skips the migration transaction at startup.
@@ -62,7 +62,13 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Dec 7): print on the clinic's pre-printed letterhead pad
+## Latest changes (Dec 8): review filter + Hostinger update steps
+- Owner decision: the website hides **1★ and 2★** review cards. `MIN_DISPLAY_RATING = 3` and `selectDisplayReviews()` in `website/src/lib/reviews.ts` also sort newest first. The rating and total still come from Google unfiltered. The /reviews page copy says "rated 3 stars and above".
+- Reviews are already dynamic once Google is connected: hourly page refresh plus an on-visit background sync every 8 h. On Hostinger the optional cron job runs a daily sync. **Without Google credentials the rating and count stay at the static snapshot.** Two ways to turn it on: GBP OAuth (free, ~14-day approval, all reviews; `docs/GOOGLE-REVIEWS-SETUP.md`) or the Places API key + Place ID (quick, rating/count + 5 reviews, needs Cloud billing).
+- `website/HOSTINGER-DEPLOY.md` §0 has click-by-click steps for updating the live Hostinger site (upload the new zip → redeploy), plus the optional GitHub auto-deploy.
+- Next: the user redeploys on Hostinger, then adds the Google credentials on Hostinger and connects in /admin.
+
+## Changes (Dec 7): print on the clinic's pre-printed letterhead pad
 - Client prints bills on A4 pads with the clinic name/logo printed at the top and phone/email/address band at the bottom (photo shared Dec 7; pad also shows **"Dr. Sunil Kumar PT, MIAP"** and a second number **+91 78921 03708**).
 - New setting `invoice.letterhead {enabled, topMm, bottomMm}` (default **on, 45 mm / 48 mm**) in `billing-desktop/server/settings.ts`; Settings → Invoices & tax → "Clinic letterhead pad" with an **alignment test page** (`downloadLetterheadTestPdf`).
 - `src/pdf.ts`: `letterheadArea()`; detailed bill, invoice and receipt PDFs skip the clinic header/footer/terms and stay between the margins; detailed bill uses compact rows in this mode so **15 dates + totals + signature fit one sheet**; page numbers bottom-left. HTML print views (invoice, receipt, detailed bill preview) hide the clinic header and use `@page` margins (`letterheadStyle()` in `src/ui.tsx`) so every printed page keeps the gaps.
