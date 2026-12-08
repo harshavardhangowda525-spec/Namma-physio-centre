@@ -70,7 +70,8 @@ to main (and keep feat/client-enhancements-v2 in sync).
 - PDFs and print view keep the stamp/signature proportions (`addImageFit`). Rectangular stamps are no longer squashed into a square.
 - Assistant: new guides `sign-stamp` and `share-bill-whatsapp`, walkthrough `setup-sign-stamp`, a suggestion card when the signature or stamp is missing, and 3 new tests (68/68).
 - Verified end to end in a phone-sized browser with the client's real photos: setup → invoice → bill picture with stamp + signature, signature recorded on the server.
-- Next: deploy billing to Vercel (`namma-physio-billing`). The doctor then sets up Sign & stamp on his phone (or uploads the cleaned PNGs the developer has, which aren't in git).
+- **Deployed Dec 8** to production https://namma-physio-billing.vercel.app (deployment `dpl_HryeSrs1tGqUVXfCsZhTJcNuG9c7`, built from branch `claude/laughing-turing-saug5v` @ c2ac083, READY). **`main` was NOT updated**: the next push to `main` redeploys production from `main`, so merge this branch into `main` first.
+- Next: the doctor installs the app and sets up Sign & stamp on his phone (or uploads the cleaned PNGs the developer has, which aren't in git).
 
 ## Changes (Dec 8): billing app installable on phones (PWA)
 - `billing-desktop/public/`: `manifest.webmanifest` (display `standalone`: full screen from the home-screen icon, no browser bar), icons (192/512/maskable/apple-touch from `build/icon.png`) and `sw.js`. The service worker caches only the app's own files; `/api` (patient/billing data) is never cached.
