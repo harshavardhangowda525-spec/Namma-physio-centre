@@ -468,7 +468,7 @@ type EditableSession = {
   uid: string;
   sessionDate: string;
   particulars: string;
-  amountText: string; // rupees string e.g. "1200"
+  amountText: string; // rupees string e.g. "500"
   sourceAppointmentId: number | null;
 };
 
@@ -525,7 +525,7 @@ export function DetailedBillBuilderPage() {
   const [endDate, setEndDate] = useState(todayLocal());
   const [billNo, setBillNo] = useState("");
   const [billDate, setBillDate] = useState(todayLocal());
-  const [defaultRateText, setDefaultRateText] = useState("1200");
+  const [defaultRateText, setDefaultRateText] = useState("500");
   const [notes, setNotes] = useState("");
   const [sessions, setSessions] = useState<EditableSession[]>([]);
 
@@ -698,7 +698,7 @@ export function DetailedBillBuilderPage() {
             uid: makeUid(),
             sessionDate: isoDate,
             particulars: "Physiotherapy Charges",
-            amountText: defaultRateText || "1200",
+            amountText: defaultRateText || "500",
             sourceAppointmentId: null,
           },
         ];
@@ -720,7 +720,7 @@ export function DetailedBillBuilderPage() {
         uid: makeUid(),
         sessionDate: isoDate,
         particulars: "Physiotherapy Charges",
-        amountText: defaultRateText || "1200",
+        amountText: defaultRateText || "500",
         sourceAppointmentId: null,
       },
     ]);
@@ -839,7 +839,7 @@ export function DetailedBillBuilderPage() {
       });
     }
 
-    const defPaise = rupeesToPaise(defaultRateText || "0") ?? 120_000;
+    const defPaise = rupeesToPaise(defaultRateText || "0") ?? 50_000;
     const payload = {
       patientId: pickedPatient.id,
       patientName: patientName.trim(),

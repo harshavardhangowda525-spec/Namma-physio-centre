@@ -62,7 +62,11 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Dec 8): Sign & stamp + WhatsApp bill pictures (client-approved design)
+## Latest changes (Dec 8): standard session price ₹500
+- Owner decision: every service, and the default detailed-bill session charge, start at **₹500** instead of ₹1,200. It can still be changed per line on each bill, and in Settings → Services / Invoices & tax.
+- Code defaults: `shared/website-services.ts`, `server/settings.ts`, the invoice editor, detailed bills and the demo. **Migration 6** (`server/db.ts`) updates live data: services still at ₹1,200 become ₹500, and the stored `defaultSessionChargePaise` goes 120000 → 50000. Prices set to anything else, and existing bills, are untouched. New test, 69/69.
+
+## Changes (Dec 8): Sign & stamp + WhatsApp bill pictures (client-approved design)
 - **Settings → Sign & stamp** (`src/sign-stamp-setup.tsx`): one photo of the signature and one of the stamp. `src/ink-cleanup.ts` does everything on the device: it removes the paper and shadows, crops, makes the ink a vivid colour, and makes a tall result landscape. A "Check it reads the right way up / Turn" prompt follows, because a sideways photo can't be told apart from an upside-down one. The signature is stored encrypted via the existing `/signatures/me`, the stamp in `settings.clinic.stampDataUrl`. New setting `invoice.autoSign` (default on).
 - **Automatic signing** (`src/auto-sign.ts`): when a user with `signatures.manage` and a saved signature prints, sends on WhatsApp, saves a picture or downloads a PDF of an invoice or detailed bill, the saved signature is applied through the existing audited `/documents/:type/:id/sign` (mode `saved`). That locks the bill, same as manual signing. Reception can't sign.
 - **WhatsApp as a picture** (`src/share-image.ts`, `pdfjs-dist` legacy build, lazy-loaded): the jsPDF bill is rendered to PNG (one per page) **with the clinic header** (`digitalCopySettings` turns letterhead mode off for digital copies). Phones get the native share sheet. Computers save the picture and open `wa.me/<patient>`.

@@ -25,7 +25,7 @@ export const settingsSchema = z.object({
       .regex(/^[A-Za-z0-9-]+$/, "Letters, numbers and hyphens only")
       .optional()
       .default("NPC-DB"),
-    defaultSessionChargePaise: z.number().int().min(0).max(10_000_000).optional().default(120_000),
+    defaultSessionChargePaise: z.number().int().min(0).max(10_000_000).optional().default(50_000),
     padding: z.number().int().min(3).max(8),
     resetEachFinancialYear: z.boolean(),
     footerNote: z.string().max(500),
@@ -85,7 +85,7 @@ export const defaultSettings: Settings = {
     prefix: "NPC",
     receiptPrefix: "RCPT",
     detailedBillPrefix: "NPC-DB",
-    defaultSessionChargePaise: 120_000, // ₹1,200 default session charge
+    defaultSessionChargePaise: 50_000, // ₹500 default session charge
     padding: 4,
     resetEachFinancialYear: true,
     footerNote: "Thank you for choosing Namma Physiotherapy Centre. Wishing you a smooth recovery.",

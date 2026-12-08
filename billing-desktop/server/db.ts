@@ -487,6 +487,10 @@ const MIGRATIONS: string[] = [
     ('Joint Pain Management', 120000, 0, 1)
   ON CONFLICT (name) DO NOTHING;
   `,
+  /* 6 — owner decision (Dec 8 2026): standard session price ₹500 instead of ₹1,200. Only prices still at ₹1,200 change; old bills keep their amounts. */ `
+  UPDATE services SET default_price = 50000 WHERE default_price = 120000;
+  UPDATE settings SET value = replace(value, '"defaultSessionChargePaise":120000', '"defaultSessionChargePaise":50000') WHERE key = 'app_settings';
+  `,
 ];
 
 

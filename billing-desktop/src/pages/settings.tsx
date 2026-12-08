@@ -203,7 +203,7 @@ function SettingsForm({ tab }: { tab: "clinic" | "invoice" | "catalogue" | "priv
             <Field label="Receipt prefix"><input className="input" value={s.invoice.receiptPrefix} onChange={(e) => up("invoice", { receiptPrefix: e.target.value })} /></Field>
             <Field label="Detailed Bill prefix"><input className="input" value={s.invoice.detailedBillPrefix ?? "NPC-DB"} onChange={(e) => up("invoice", { detailedBillPrefix: e.target.value })} /></Field>
             <Field label="Number of digits"><input className="input" type="number" min={3} max={8} value={s.invoice.padding} onChange={(e) => up("invoice", { padding: Number(e.target.value) })} /></Field>
-            <Field label="Default Detailed Bill session charge" hint="Applied automatically to new Detailed Bills"><MoneyInput value={s.invoice.defaultSessionChargePaise ?? 120_000} onChange={(v) => up("invoice", { defaultSessionChargePaise: v })} /></Field>
+            <Field label="Default Detailed Bill session charge" hint="Applied automatically to new Detailed Bills"><MoneyInput value={s.invoice.defaultSessionChargePaise ?? 50_000} onChange={(v) => up("invoice", { defaultSessionChargePaise: v })} /></Field>
           </div>
           <label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" className="accent-teal-600" checked={s.invoice.resetEachFinancialYear} onChange={(e) => up("invoice", { resetEachFinancialYear: e.target.checked })} /> Restart numbering each financial year (April–March) and include the year</label>
           <CounterReset fy={s.invoice.resetEachFinancialYear ? fy : "all"} />
