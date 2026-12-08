@@ -173,6 +173,25 @@ let onlineApp: Promise<express.Express> | null = null;
  * The online app used by the Vercel function (api/index.ts). Requires DATABASE_URL (Neon),
  * NPB_PUBLIC_ORIGIN (e.g. https://namma-physio-billing.vercel.app) and NPB_SECRET_KEY.
  */
+/**
+ * Signatures loaded straight into the database (e.g. by an administrator) may be
+ * stored as "plain:" base64. Online, re-save them AES-encrypted so nothing sits
+ * unencrypted at rest. Safe to run on every start: it only touches plain rows.
+ */
+export async function encryptPlainSignatures(ctx: Ctx): Promise<number> {
+  if (!ctx.secretStore.available) return 0;
+  const rows = (await ctx.db
+    .prepare("SELECT id, image_cipher FROM saved_signatures WHERE image_cipher LIKE 'plain:%'")
+    .all()) as { id: number; image_cipher: string }[];
+  for (const r of rows) {
+    const image = ctx.secretStore.decrypt(r.image_cipher);
+    await ctx.db
+      .prepare("UPDATE saved_signatures SET image_cipher = ? WHERE id = ? AND image_cipher = ?")
+      .run(ctx.secretStore.encrypt(image), r.id, r.image_cipher);
+  }
+  return rows.length;
+}
+
 export function getOnlineApp(): Promise<express.Express> {
   onlineApp ??= (async () => {
     if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is not set");
@@ -180,6 +199,7 @@ export function getOnlineApp(): Promise<express.Express> {
     const key = process.env.NPB_SECRET_KEY;
     if (!key) throw new Error("NPB_SECRET_KEY is not set");
     const ctx = await createContext(null, aesSecretStore(key));
+    await encryptPlainSignatures(ctx);
     return createApp(ctx, { staticDir: null, allowedPorts: () => [], online: true });
   })().catch((e) => {
     onlineApp = null;

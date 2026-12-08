@@ -62,7 +62,15 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Dec 8): standard session price ₹500
+## Latest changes (Dec 8): clinic signature + stamp loaded into the live app
+- The doctor's signature (from the photo the owner supplied, cleaned, upright) and the clinic stamp are now stored in the live billing database (Neon `namma-physio-billing`, db `billing`):
+  - `saved_signatures` row id 1 for user 1 (`Dr. Sunil Kumar PT`).
+  - `settings.app_settings` = `{"clinic":{"stampDataUrl":...}}` (other settings fall back to defaults).
+  - Both were checked against the local files by md5. The images are NOT in git; copies are in the gitignored `billing-desktop/deploy/` folder.
+- `server/app.ts` → `encryptPlainSignatures()` runs at online start-up and re-saves any `plain:` signature row AES-encrypted with `NPB_SECRET_KEY` (test: `tests/encrypt-signatures.test.ts`).
+- Result: with "Sign automatically" on (default), every bill the doctor prints or sends on WhatsApp carries the signature and stamp. They can still be replaced in Menu → Sign & stamp.
+
+## Changes (Dec 8): standard session price ₹500
 - "Sign & stamp" is now its own item in the main menu (sidebar / More drawer), for doctor and admin logins.
 - Owner decision: every service, and the default detailed-bill session charge, start at **₹500** instead of ₹1,200. It can still be changed per line on each bill, and in Settings → Services / Invoices & tax.
 - Code defaults: `shared/website-services.ts`, `server/settings.ts`, the invoice editor, detailed bills and the demo. **Migration 6** (`server/db.ts`) updates live data: services still at ₹1,200 become ₹500, and the stored `defaultSessionChargePaise` goes 120000 → 50000. Prices set to anything else, and existing bills, are untouched. New test, 69/69.
