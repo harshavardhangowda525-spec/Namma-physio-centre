@@ -62,7 +62,17 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Dec 8): billing app installable on phones (PWA)
+## Latest changes (Dec 8): Sign & stamp + WhatsApp bill pictures (client-approved design)
+- **Settings → Sign & stamp** (`src/sign-stamp-setup.tsx`): one photo of the signature and one of the stamp. `src/ink-cleanup.ts` does everything on the device: it removes the paper and shadows, crops, makes the ink a vivid colour, and makes a tall result landscape. A "Check it reads the right way up / Turn" prompt follows, because a sideways photo can't be told apart from an upside-down one. The signature is stored encrypted via the existing `/signatures/me`, the stamp in `settings.clinic.stampDataUrl`. New setting `invoice.autoSign` (default on).
+- **Automatic signing** (`src/auto-sign.ts`): when a user with `signatures.manage` and a saved signature prints, sends on WhatsApp, saves a picture or downloads a PDF of an invoice or detailed bill, the saved signature is applied through the existing audited `/documents/:type/:id/sign` (mode `saved`). That locks the bill, same as manual signing. Reception can't sign.
+- **WhatsApp as a picture** (`src/share-image.ts`, `pdfjs-dist` legacy build, lazy-loaded): the jsPDF bill is rendered to PNG (one per page) **with the clinic header** (`digitalCopySettings` turns letterhead mode off for digital copies). Phones get the native share sheet. Computers save the picture and open `wa.me/<patient>`.
+- Invoice and detailed-bill screens: phone bar shows **WhatsApp / Print / More** (More = Save picture, PDF, share PDF, sign by hand). Desktop shows WhatsApp, Print, Save image, PDF.
+- PDFs and print view keep the stamp/signature proportions (`addImageFit`). Rectangular stamps are no longer squashed into a square.
+- Assistant: new guides `sign-stamp` and `share-bill-whatsapp`, walkthrough `setup-sign-stamp`, a suggestion card when the signature or stamp is missing, and 3 new tests (68/68).
+- Verified end to end in a phone-sized browser with the client's real photos: setup → invoice → bill picture with stamp + signature, signature recorded on the server.
+- Next: deploy billing to Vercel (`namma-physio-billing`). The doctor then sets up Sign & stamp on his phone (or uploads the cleaned PNGs the developer has, which aren't in git).
+
+## Changes (Dec 8): billing app installable on phones (PWA)
 - `billing-desktop/public/`: `manifest.webmanifest` (display `standalone`: full screen from the home-screen icon, no browser bar), icons (192/512/maskable/apple-touch from `build/icon.png`) and `sw.js`. The service worker caches only the app's own files; `/api` (patient/billing data) is never cached.
 - `src/install-app.tsx`: registers the service worker (skipped in Electron), "Install app" card (Android/Chrome one-tap prompt; iPhone shows Share → Add to Home Screen steps). Appears on the login screen, at the top of pages on phones (can be hidden) and in the sidebar/More drawer. It hides itself once installed.
 - `index.html`: manifest, theme colour, `viewport-fit=cover`, Apple web-app tags. Layout uses `100dvh` plus safe-area padding (notch/home bar). The sidebar badge says "Private & secure" online instead of "127.0.0.1".

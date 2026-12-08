@@ -56,6 +56,20 @@ function tryAddPngOrJpeg(doc: jsPDF, dataUrl: string | null | undefined, x: numb
   }
 }
 
+/** Draws an image inside a box without stretching it (keeps its shape), aligned left/centre and to the bottom. */
+function addImageFit(doc: jsPDF, dataUrl: string | null | undefined, x: number, y: number, maxW: number, maxH: number, align: "left" | "center" = "left") {
+  if (!dataUrl || !dataUrl.startsWith("data:image/")) return false;
+  try {
+    const p = doc.getImageProperties(dataUrl);
+    const k = Math.min(maxW / p.width, maxH / p.height);
+    const w = p.width * k, h = p.height * k;
+    const dx = align === "center" ? x + (maxW - w) / 2 : x;
+    return tryAddPngOrJpeg(doc, dataUrl, dx, y + (maxH - h), w, h);
+  } catch {
+    return tryAddPngOrJpeg(doc, dataUrl, x, y, maxW, maxH);
+  }
+}
+
 /**
  * Pre-printed letterhead pad: the clinic's own pads already carry the name/logo at the top and the
  * phone/email/address band at the bottom, so documents print only in the blank area between.
@@ -167,7 +181,7 @@ function drawSignatureAndFooter(
   }
 
   if (s.invoice.showStamp) {
-    if (!tryAddPngOrJpeg(doc, s.clinic.stampDataUrl, 19, y + 1, 22, 22)) {
+    if (!addImageFit(doc, s.clinic.stampDataUrl, 17, y + 1, 52, 24)) {
       doc.setDrawColor(...LINE);
       doc.setLineDashPattern([1.5, 1.5], 0);
       doc.circle(30, y + 12, 11, "S");
@@ -181,7 +195,7 @@ function drawSignatureAndFooter(
 
   if (s.invoice.showSignature || signature) {
     if (signature?.imageDataUrl) {
-      tryAddPngOrJpeg(doc, signature.imageDataUrl, 143, y + 1, 46, 15);
+      addImageFit(doc, signature.imageDataUrl, 140, y + 1, 52, 15, "center");
     }
     doc.setDrawColor(...NAVY);
     doc.setLineWidth(0.4);
@@ -272,6 +286,10 @@ export type PdfInvoiceData = {
 };
 
 export function downloadInvoicePdf(data: PdfInvoiceData, s: Settings, fileName: string) {
+  buildInvoicePdfDoc(data, s).save(fileName.endsWith(".pdf") ? fileName : `${fileName}.pdf`);
+}
+
+export function buildInvoicePdfDoc(data: PdfInvoiceData, s: Settings): jsPDF {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const { invoice: inv, items, payments } = data;
   const isVoid = inv.status === "void";
@@ -501,7 +519,12 @@ export function downloadInvoicePdf(data: PdfInvoiceData, s: Settings, fileName: 
   }
 
   drawSignatureAndFooter(doc, s, y, data.signature);
-  doc.save(fileName.endsWith(".pdf") ? fileName : `${fileName}.pdf`);
+  return doc;
+}
+
+/** Same settings, but with the clinic's own header and footer drawn: for pictures sent on WhatsApp (no pre-printed pad). */
+export function digitalCopySettings(s: Settings): Settings {
+  return { ...s, invoice: { ...s.invoice, letterhead: { ...(s.invoice.letterhead ?? { topMm: 45, bottomMm: 48 }), enabled: false } } } as Settings;
 }
 
 export type PdfReceiptData = {
@@ -952,7 +975,7 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
   const stamp = LH.on ? 21 : 24;
 
   if (s.invoice.showStamp) {
-    if (!tryAddPngOrJpeg(doc, s.clinic.stampDataUrl, leftX + 4, y, stamp, stamp)) {
+    if (!addImageFit(doc, s.clinic.stampDataUrl, leftX + 2, y, stamp * 2.3, stamp)) {
       doc.setDrawColor(150, 150, 150);
       doc.setLineDashPattern([1.5, 1.5], 0);
       doc.circle(leftX + 4 + stamp / 2, y + stamp / 2, stamp / 2 - 0.5, "S");
@@ -967,7 +990,7 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
   const sigCenterX = rightX - 30;
   const sigLineY = LH.on ? 14.5 : 17.5;
   if (b.signature?.imageDataUrl) {
-    tryAddPngOrJpeg(doc, b.signature.imageDataUrl, sigCenterX - 24, y, 48, LH.on ? 13.5 : 16);
+    addImageFit(doc, b.signature.imageDataUrl, sigCenterX - 26, y, 52, LH.on ? 13.5 : 16, "center");
   }
   doc.setDrawColor(0, 0, 0);
   doc.setLineWidth(0.35);

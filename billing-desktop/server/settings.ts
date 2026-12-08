@@ -32,6 +32,8 @@ export const settingsSchema = z.object({
     terms: z.string().max(1000),
     showSignature: z.boolean(),
     showStamp: z.boolean(),
+    /** Sign & stamp: apply the doctor's saved signature automatically when he prints or shares a bill. */
+    autoSign: z.boolean().optional().default(true),
     defaultFormat: z.enum(["a4", "receipt"]),
     /** Print on the clinic's pre-printed letterhead pad: no clinic name/address/footer, content kept between the margins. */
     letterhead: z
@@ -90,6 +92,7 @@ export const defaultSettings: Settings = {
     terms: "This is a computer-generated physiotherapy billing document.",
     showSignature: true,
     showStamp: true,
+    autoSign: true,
     defaultFormat: "a4",
     letterhead: { enabled: true, topMm: 45, bottomMm: 48 },
   },

@@ -546,6 +546,45 @@ export const FEATURE_REGISTRY: readonly FeatureRegistryItem[] = [
     ],
   },
   {
+    id: "sign-stamp",
+    title: "Sign & Stamp: signature and clinic stamp on every bill",
+    module: "Settings, Backups & Privacy",
+    route: "/settings?tab=sign",
+    requiredPermissions: ["signatures.manage"],
+    walkthroughId: "setup-sign-stamp",
+    summary:
+      "Set up once with two phone photos. After that, the doctor's signature and the clinic stamp are added automatically to every invoice and detailed bill he prints or sends on WhatsApp.",
+    steps: [
+      "Open Settings → Sign & stamp.",
+      "Doctor's signature: sign on plain white paper with a dark pen, tap Take photo and photograph it. The app removes the paper by itself. If it looks sideways or upside down, tap Turn.",
+      "Clinic stamp (administrator): stamp once on plain white paper, tap Take photo and photograph it. Cleaned the same way.",
+      "Keep 'Add the signature and stamp automatically' ticked and tap Done.",
+      "From now on, open any bill and tap WhatsApp or Print: the signature and stamp go on by themselves and the bill is locked against changes.",
+      "Only the doctor's (or another signing clinician's) login can apply the signature. Reception can print and share bills, but without a signature.",
+    ],
+    keywords: ["stamp", "clinic stamp", "seal", "sign and stamp", "sign & stamp", "signature photo", "photo of signature", "automatic signature", "auto sign"],
+    sampleQuestions: ["How do I add my signature and stamp?", "How do I set up the clinic stamp?", "Why is there no signature on the bill?"],
+  },
+  {
+    id: "share-bill-whatsapp",
+    title: "Send a bill on WhatsApp, print it or save it as a picture",
+    module: "Invoices",
+    route: "/invoices",
+    requiredPermissions: ["invoices.read"],
+    summary:
+      "Every invoice and detailed bill has WhatsApp, Print and More buttons. WhatsApp sends the bill as a clear picture that opens on any phone; Print uses the clinic letterhead pad.",
+    steps: [
+      "Open the invoice (Invoices) or the detailed bill (Detailed Physiotherapy Bills).",
+      "Tap WhatsApp: the phone's share menu opens. Choose WhatsApp, then the patient's chat, and send.",
+      "On a computer, the bill picture is saved and the patient's WhatsApp chat opens: attach the saved picture there.",
+      "Tap Print to print on the letterhead pad.",
+      "Tap More for Save bill as picture, Download PDF, or signing by hand on screen.",
+      "When the doctor is signed in and Sign & stamp is set up, the signature and stamp are added automatically first.",
+    ],
+    keywords: ["whatsapp", "send bill", "share bill", "send invoice", "bill picture", "save image", "print bill", "share invoice"],
+    sampleQuestions: ["How do I send a bill on WhatsApp?", "How do I print a bill?", "How do I save a bill as a picture?"],
+  },
+  {
     id: "settings-signatures-security",
     title: "Electronic Signatures & Password Security",
     module: "Settings, Backups & Privacy",
@@ -897,6 +936,41 @@ export const WALKTHROUGHS: Record<string, WalkthroughDefinition> = {
       },
     ],
   },
+  "setup-sign-stamp": {
+    id: "setup-sign-stamp",
+    title: "Set up Sign & Stamp",
+    subtitle: "Two photos once, then every bill is signed and stamped automatically",
+    module: "Settings, Backups & Privacy",
+    requiredPermissions: ["signatures.manage"],
+    startRoute: "/settings?tab=sign",
+    completionMessage:
+      "Done. Open any bill and tap WhatsApp or Print: your signature and the clinic stamp are added automatically.",
+    steps: [
+      {
+        id: "sign-stamp-signature",
+        route: "/settings?tab=sign",
+        targetGuideId: "sign-stamp-signature",
+        title: "Photo of your signature",
+        instruction: "Sign on plain white paper with a dark pen, then tap Take photo. If the result is sideways or upside down, tap Turn.",
+      },
+      {
+        id: "sign-stamp-stamp",
+        route: "/settings?tab=sign",
+        targetGuideId: "sign-stamp-stamp",
+        title: "Photo of the clinic stamp",
+        instruction: "Stamp once on plain white paper, then tap Take photo. The paper is removed automatically.",
+        optionalTarget: true,
+      },
+      {
+        id: "sign-stamp-auto",
+        route: "/settings?tab=sign",
+        targetGuideId: "sign-stamp-auto",
+        title: "Keep it automatic and tap Done",
+        instruction: "Leave 'Add the signature and stamp automatically' ticked, then tap Done at the bottom.",
+        optionalTarget: true,
+      },
+    ],
+  },
   "configure-backups": {
     id: "configure-backups",
     title: "Configure & Download Clinic Backups",
@@ -1164,6 +1238,20 @@ export function recognizeAssistantIntent(rawInput: string): RecognizedIntent {
     /^(how\s+(do|can|to)|guide\s+me|walk\s+me|teach\s+me|explain|steps\s+to|where\s+(do|can|is)|help\s+me)\b/i.test(
       lower,
     ) || /\b(walkthrough|tutorial|step by step|how do i)\b/i.test(lower);
+
+  // Sign & stamp, and sending bills on WhatsApp
+  if (/\b(stamp|seal|sign\s*(?:&|and)\s*stamp|signature\s+photo|photo\s+of\s+(?:my\s+)?signature|auto(?:matic)?\s*sign)/i.test(lower)) {
+    return { intentId: "feature_guide", featureId: "sign-stamp" };
+  }
+  if (/\bno\s+signature\b|\bsignature\s+(?:is\s+)?missing\b/i.test(lower)) {
+    return { intentId: "feature_guide", featureId: "sign-stamp" };
+  }
+  if (
+    (/\bwhatsapp\b/i.test(lower) && /\b(bill|invoice|send|share|patient|receipt)\b/i.test(lower) && !/\b(bulk|marketing|blast|campaign|razorpay)\b/i.test(lower)) ||
+    (isHowTo && /\b(save|download)\b.*\b(picture|image|photo)\b/i.test(lower))
+  ) {
+    return { intentId: "feature_guide", featureId: "share-bill-whatsapp" };
+  }
 
   // 4. Specific action / guidance requests ("Register a new patient", "Create a new invoice", etc.)
   if (

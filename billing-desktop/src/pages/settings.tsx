@@ -8,11 +8,12 @@ import type { Settings } from "../../server/settings";
 import { del, get, post, put } from "../api";
 import { useAuth } from "../auth";
 import { SignatureCanvasPad } from "../signature-pad";
+import { SignStampSetup } from "../sign-stamp-setup";
 import { ChangePasswordPage } from "./login";
 import { Button, Empty, ErrorNote, Field, Modal, MoneyInput, PageTitle, fmtDateTime, money, todayLocal, useLoad, useToast } from "../ui";
 import { BRAND_LOGO } from "../brand";
 
-type Tab = "clinic" | "invoice" | "catalogue" | "users" | "backups" | "audit" | "privacy" | "account";
+type Tab = "clinic" | "sign" | "invoice" | "catalogue" | "users" | "backups" | "audit" | "privacy" | "account";
 
 export function SettingsPage() {
   const { can, user } = useAuth();
@@ -20,6 +21,7 @@ export function SettingsPage() {
   const admin = can("settings.write");
   const tabs: { id: Tab; label: string; show: boolean }[] = [
     { id: "clinic", label: "Clinic", show: admin },
+    { id: "sign", label: "Sign & stamp", show: admin || can("signatures.manage") },
     { id: "invoice", label: "Invoices & tax", show: admin },
     { id: "catalogue", label: "Services & payments", show: admin },
     { id: "users", label: "Staff accounts", show: can("users.manage") },
@@ -37,10 +39,8 @@ export function SettingsPage() {
         ? "catalogue"
         : raw === "security"
           ? "account"
-          : raw === "signatures"
-            ? admin
-              ? "clinic"
-              : "account"
+          : raw === "signatures" || raw === "stamp"
+            ? "sign"
             : (raw as Tab);
     return visible.find((x) => x.id === mapped)?.id ?? null;
   };
@@ -69,6 +69,7 @@ export function SettingsPage() {
         </nav>
         <div className="min-w-0">
           {(tab === "clinic" || tab === "invoice" || tab === "catalogue" || tab === "privacy") && <SettingsForm tab={tab} />}
+          {tab === "sign" && <SignStampSetup />}
           {tab === "users" && <Users />}
           {tab === "backups" && <Backups />}
           {tab === "audit" && <Audit />}

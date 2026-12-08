@@ -1,4 +1,4 @@
-import { ArrowLeft, Ban, CheckCircle2, Download, IndianRupee, Pencil, PenTool, Printer, Receipt, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, CheckCircle2, Download, ImageDown, IndianRupee, MessageCircle, MoreHorizontal, Pencil, PenTool, Printer, Receipt, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { amountInWords } from "../../shared/billing";
@@ -6,7 +6,9 @@ import type { DocumentSignatureRecord } from "../../shared/types";
 import type { Settings } from "../../server/settings";
 import { del, get, post, saveAsPdf } from "../api";
 import { useAuth } from "../auth";
-import { downloadInvoicePdf, downloadReceiptPdf } from "../pdf";
+import { buildInvoicePdfDoc, digitalCopySettings, downloadInvoicePdf, downloadReceiptPdf } from "../pdf";
+import { autoSignIfEnabled } from "../auto-sign";
+import { downloadFiles, pdfToPngFiles, shareImagesToWhatsApp } from "../share-image";
 import { DocumentSignatureModal, RenderedSignatureBlock } from "../signature-pad";
 import { Button, ErrorNote, Field, FitToWidth, letterheadStyle, MobileList, MobileRow, Modal, MoneyInput, StatusBadge, fmtDate, money, todayLocal, useLoad, useToast } from "../ui";
 import { BRAND_LOGO } from "../brand";
@@ -87,6 +89,8 @@ export function InvoiceViewPage() {
   const [voiding, setVoiding] = useState(false);
   const [signing, setSigning] = useState(false);
   const [sigOverride, setSigOverride] = useState<DocumentSignatureRecord | null>(null);
+  const [more, setMore] = useState(false);
+  const [acting, setActing] = useState<"wa" | "img" | "print" | "pdf" | null>(null);
 
   if (error) return <ErrorNote error={error} />;
   if (!data || !s) return <p className="text-muted">Loading…</p>;
@@ -98,11 +102,63 @@ export function InvoiceViewPage() {
   const taxOnInvoice = inv.tax_total > 0;
   const pdfName = `${inv.invoice_no.replace(/\//g, "-")} ${inv.patient_name}.pdf`;
 
-  function handlePdf() {
-    if (window.desktop) return void saveAsPdf(pdfName);
-    downloadInvoicePdf({ ...data!, signature: activeSig }, s!, pdfName);
-    toast("Invoice PDF downloaded");
+  /** Sign & stamp: the doctor's saved signature goes on automatically before printing or sharing. */
+  async function ensureSigned() {
+    const sig = await autoSignIfEnabled({ docType: "invoice", docId: inv.id, settings: s!, canSign: can("signatures.manage") && !isVoid, existing: activeSig });
+    if (sig && sig !== activeSig) {
+      setSigOverride(sig);
+      toast(`Signed by ${sig.signerName}`);
+    }
+    return sig ?? activeSig;
   }
+
+  async function run(kind: "wa" | "img" | "print" | "pdf", fn: () => Promise<void>) {
+    setMore(false);
+    setActing(kind);
+    try {
+      await fn();
+    } catch (e) {
+      toast((e as Error).message || "Something went wrong");
+    } finally {
+      setActing(null);
+    }
+  }
+
+  const handlePdf = () =>
+    run("pdf", async () => {
+      const sig = await ensureSigned();
+      if (window.desktop) {
+        await new Promise((r) => setTimeout(r, 200));
+        return void saveAsPdf(pdfName);
+      }
+      downloadInvoicePdf({ ...data!, signature: sig }, s!, pdfName);
+      toast("Invoice PDF downloaded");
+    });
+
+  const handlePrint = () =>
+    run("print", async () => {
+      await ensureSigned();
+      await new Promise((r) => setTimeout(r, 200));
+      window.print();
+    });
+
+  async function billImages() {
+    const sig = await ensureSigned();
+    return pdfToPngFiles(buildInvoicePdfDoc({ ...data!, signature: sig }, digitalCopySettings(s!)), pdfName);
+  }
+
+  const handleWhatsApp = () =>
+    run("wa", async () => {
+      const files = await billImages();
+      const r = await shareImagesToWhatsApp({ files, title: `Invoice ${inv.invoice_no}`, phone: inv.patient_phone });
+      if (r === "downloaded") toast("Bill picture saved. Attach it in the WhatsApp chat that just opened.");
+    });
+
+  const handleSaveImage = () =>
+    run("img", async () => {
+      downloadFiles(await billImages());
+      toast("Bill picture saved");
+    });
 
   return (
     <div>
@@ -131,8 +187,10 @@ export function InvoiceViewPage() {
                 <PenTool className="h-4 w-4" /> Sign Invoice
               </Button>
             )}
-            <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
-            <Button variant="secondary" onClick={handlePdf}><Download className="h-4 w-4" /> Download PDF</Button>
+            {!isVoid && <Button loading={acting === "wa"} onClick={handleWhatsApp}><MessageCircle className="h-4 w-4" /> WhatsApp</Button>}
+            <Button variant="secondary" loading={acting === "print"} onClick={handlePrint}><Printer className="h-4 w-4" /> Print</Button>
+            <Button variant="secondary" loading={acting === "img"} onClick={handleSaveImage}><ImageDown className="h-4 w-4" /> Save image</Button>
+            <Button variant="secondary" loading={acting === "pdf"} onClick={handlePdf}><Download className="h-4 w-4" /> PDF</Button>
             {!isVoid && balance > 0 && can("payments.write") && <Button onClick={() => setPaying(true)}><IndianRupee className="h-4 w-4" /> Record payment</Button>}
           </span>
           {!isVoid && inv.paid === 0 && !activeSig && can("invoices.write") && <Button variant="secondary" onClick={() => nav(`/invoices/${inv.id}/edit`)}><Pencil className="h-4 w-4" /> Edit</Button>}
@@ -251,10 +309,18 @@ export function InvoiceViewPage() {
 
       <MobileActionBar>
         {!isVoid && balance > 0 && can("payments.write") && <Button className="!px-2" onClick={() => setPaying(true)}><IndianRupee className="h-4 w-4" /> Payment</Button>}
-        <Button variant={!isVoid && balance > 0 && can("payments.write") ? "secondary" : "primary"} className="!px-2" onClick={handlePdf}><Download className="h-4 w-4" /> PDF</Button>
-        <Button variant="secondary" className="!px-2" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
-        {!isVoid && !activeSig && can("signatures.manage") && <Button variant="secondary" className="!px-2" onClick={() => setSigning(true)}><PenTool className="h-4 w-4" /> Sign</Button>}
+        {!isVoid && <Button className="!bg-[#1fa855] !px-2" loading={acting === "wa"} onClick={handleWhatsApp}><MessageCircle className="h-4 w-4" /> WhatsApp</Button>}
+        <Button variant="secondary" className="!px-2" loading={acting === "print"} onClick={handlePrint}><Printer className="h-4 w-4" /> Print</Button>
+        <Button variant="secondary" className="!px-2" onClick={() => setMore(true)} aria-label="More options"><MoreHorizontal className="h-4 w-4" /> More</Button>
       </MobileActionBar>
+
+      <Modal open={more} onClose={() => setMore(false)} title="More options">
+        <div className="grid gap-2">
+          <Button variant="secondary" loading={acting === "img"} onClick={handleSaveImage}><ImageDown className="h-4 w-4" /> Save bill as picture</Button>
+          <Button variant="secondary" loading={acting === "pdf"} onClick={handlePdf}><Download className="h-4 w-4" /> Download PDF</Button>
+          {!isVoid && !activeSig && can("signatures.manage") && <Button variant="secondary" onClick={() => (setMore(false), setSigning(true))}><PenTool className="h-4 w-4" /> Sign by hand on screen</Button>}
+        </div>
+      </Modal>
 
       {payments.length > 0 && (
         <div className="no-print card mx-auto mt-2 max-w-[210mm]">

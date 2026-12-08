@@ -10,7 +10,9 @@ import {
   FilePlus2,
   FileSpreadsheet,
   GitBranchPlus,
+  ImageDown,
   MessageCircle,
+  MoreHorizontal,
   PenTool,
   Plus,
   Printer,
@@ -42,11 +44,15 @@ import { get, post, put } from "../api";
 import { useAuth } from "../auth";
 import { PatientPicker, type PickedPatient } from "../patient-picker";
 import {
+  buildDetailedBillPdfDoc,
+  digitalCopySettings,
   downloadDetailedBillPdf,
   generateDetailedBillPdfFile,
   shareOrDownloadPdfFile,
 } from "../pdf";
 import { DocumentSignatureModal, RenderedSignatureBlock } from "../signature-pad";
+import { autoSignIfEnabled } from "../auto-sign";
+import { downloadFiles, pdfToPngFiles, shareImagesToWhatsApp } from "../share-image";
 import {
   Button,
   Empty,
@@ -538,6 +544,8 @@ export function DetailedBillBuilderPage() {
 
   const [activeTab, setActiveTab] = useState<"edit" | "preview">("edit");
   const [signModalOpen, setSignModalOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [acting, setActing] = useState<"wa" | "img" | "print" | "pdf" | null>(null);
   const [whatsappFallbackHint, setWhatsappFallbackHint] = useState(false);
   const [busy, setBusy] = useState(false);
   const [autoSavedAt, setAutoSavedAt] = useState<string | null>(null);
@@ -883,7 +891,7 @@ export function DetailedBillBuilderPage() {
     setSignModalOpen(true);
   }
 
-  function buildPdfPayload() {
+  function buildPdfPayload(sig: DocumentSignatureRecord | null = signature) {
     return {
       billNo: billNo.trim() || "DRAFT",
       billDate,
@@ -897,7 +905,7 @@ export function DetailedBillBuilderPage() {
         particulars: s.particulars || "Physiotherapy Charges",
         amount: rupeesToPaise(s.amountText || "0") ?? 0,
       })),
-      signature,
+      signature: sig,
     };
   }
 
@@ -906,22 +914,86 @@ export function DetailedBillBuilderPage() {
     return `Detailed-Physiotherapy-Bill-${(billNo || "Draft").replace(/[^\w-]+/g, "_")}-${code}.pdf`;
   }
 
-  async function handleDownloadPdf() {
-    if (!settings) return;
+  /** Saves pending edits, then (Sign & stamp) applies the doctor's saved signature automatically. */
+  async function prepareForOutput(): Promise<DocumentSignatureRecord | null> {
+    let id = billId;
     if (!locked && pickedPatient && sortedSessions.length > 0 && outOfRangeSessions.length === 0) {
-      await saveBill(status === "ready_for_signature" ? "ready_for_signature" : "draft", true);
+      const saved = await saveBill(status === "ready_for_signature" ? "ready_for_signature" : "draft", true);
+      id = saved?.id ?? id;
     }
-    downloadDetailedBillPdf(buildPdfPayload(), settings, pdfFileName());
-    toast("Detailed Physiotherapy Bill PDF downloaded");
+    if (!settings) return signature;
+    const sig = await autoSignIfEnabled({
+      docType: "detailed_bill",
+      docId: id,
+      settings,
+      canSign: can("signatures.manage") && status !== "cancelled" && status !== "superseded" && Boolean(pickedPatient),
+      existing: signature,
+    });
+    if (sig && sig !== signature) {
+      setSignature(sig);
+      setStatus("signed");
+      toast(`Signed by ${sig.signerName}`);
+    }
+    return sig ?? signature;
   }
+
+  async function act(kind: "wa" | "img" | "print" | "pdf", fn: () => Promise<void>) {
+    setMoreOpen(false);
+    setActing(kind);
+    try {
+      await fn();
+    } catch (e) {
+      toast((e as Error).message || "Something went wrong");
+    } finally {
+      setActing(null);
+    }
+  }
+
+  const handleDownloadPdf = () =>
+    act("pdf", async () => {
+      if (!settings) return;
+      const sig = await prepareForOutput();
+      downloadDetailedBillPdf(buildPdfPayload(sig), settings, pdfFileName());
+      toast("Detailed Physiotherapy Bill PDF downloaded");
+    });
+
+  const handlePrint = () =>
+    act("print", async () => {
+      await prepareForOutput();
+      setActiveTab("preview");
+      await new Promise((r) => setTimeout(r, 250));
+      window.print();
+    });
+
+  async function billImages() {
+    const sig = await prepareForOutput();
+    return pdfToPngFiles(buildDetailedBillPdfDoc(buildPdfPayload(sig), digitalCopySettings(settings!)), pdfFileName());
+  }
+
+  const handleWhatsApp = () =>
+    act("wa", async () => {
+      if (!settings) return;
+      const files = await billImages();
+      const r = await shareImagesToWhatsApp({ files, title: `Detailed Physiotherapy Bill - ${patientName}`, phone: patientPhone ?? pickedPatient?.phone });
+      if (r === "shared" && billId) {
+        const upd = await post<DetailedBillFull>(`/detailed-bills/${billId}/status`, { status: "shared" }).catch(() => null);
+        if (upd) setStatus(upd.status);
+      }
+      if (r === "downloaded") toast("Bill picture saved. Attach it in the WhatsApp chat that just opened.");
+    });
+
+  const handleSaveImage = () =>
+    act("img", async () => {
+      if (!settings) return;
+      downloadFiles(await billImages());
+      toast("Bill picture saved");
+    });
 
   async function handleSharePdf() {
     if (!settings) return;
     setWhatsappFallbackHint(false);
-    if (!locked && pickedPatient && sortedSessions.length > 0 && outOfRangeSessions.length === 0) {
-      await saveBill(status === "ready_for_signature" ? "ready_for_signature" : "draft", true);
-    }
-    const file = generateDetailedBillPdfFile(buildPdfPayload(), settings, pdfFileName());
+    const sig = await prepareForOutput();
+    const file = generateDetailedBillPdfFile(buildPdfPayload(sig), settings, pdfFileName());
     const result = await shareOrDownloadPdfFile({
       file,
       title: `Detailed Physiotherapy Bill - ${patientName}`,
@@ -1034,23 +1106,24 @@ export function DetailedBillBuilderPage() {
           )}
 
           <span className="hidden gap-2 lg:contents">
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setActiveTab("preview");
-              setTimeout(() => window.print(), 80);
-            }}
-            disabled={sortedSessions.length === 0}
-          >
+          <Button loading={acting === "wa"} onClick={() => void handleWhatsApp()} disabled={sortedSessions.length === 0}>
+            <MessageCircle className="h-4 w-4" /> WhatsApp
+          </Button>
+
+          <Button variant="secondary" loading={acting === "print"} onClick={() => void handlePrint()} disabled={sortedSessions.length === 0}>
             <Printer className="h-4 w-4" /> Print
           </Button>
 
-          <Button onClick={() => void handleDownloadPdf()} disabled={sortedSessions.length === 0}>
-            <Download className="h-4 w-4" /> Download PDF
+          <Button variant="secondary" loading={acting === "img"} onClick={() => void handleSaveImage()} disabled={sortedSessions.length === 0}>
+            <ImageDown className="h-4 w-4" /> Save image
           </Button>
 
-          <Button variant="secondary" onClick={() => void handleSharePdf()} disabled={sortedSessions.length === 0}>
-            <Share2 className="h-4 w-4" /> Share
+          <Button variant="secondary" loading={acting === "pdf"} onClick={() => void handleDownloadPdf()} disabled={sortedSessions.length === 0}>
+            <Download className="h-4 w-4" /> PDF
+          </Button>
+
+          <Button variant="ghost" onClick={() => void handleSharePdf()} disabled={sortedSessions.length === 0}>
+            <Share2 className="h-4 w-4" /> Share PDF
           </Button>
           </span>
         </div>
@@ -1579,14 +1652,28 @@ export function DetailedBillBuilderPage() {
               <Save className="h-4 w-4" /> Save
             </Button>
           )}
-          <Button className="!px-3" onClick={() => void handleDownloadPdf()} disabled={sortedSessions.length === 0}>
-            <Download className="h-4 w-4" /> PDF
+          <Button className="!bg-[#1fa855] !px-3" loading={acting === "wa"} onClick={() => void handleWhatsApp()} disabled={sortedSessions.length === 0}>
+            <MessageCircle className="h-4 w-4" /> WhatsApp
           </Button>
-          <Button variant="secondary" className="!px-3" onClick={() => void handleSharePdf()} disabled={sortedSessions.length === 0} aria-label="Share PDF">
-            <Share2 className="h-4 w-4" />
+          {locked && (
+            <Button variant="secondary" className="!px-3" loading={acting === "print"} onClick={() => void handlePrint()} disabled={sortedSessions.length === 0} aria-label="Print">
+              <Printer className="h-4 w-4" />
+            </Button>
+          )}
+          <Button variant="secondary" className="!px-3" onClick={() => setMoreOpen(true)} aria-label="More options">
+            <MoreHorizontal className="h-4 w-4" />
           </Button>
         </div>
       </div>
+
+      <Modal open={moreOpen} onClose={() => setMoreOpen(false)} title="More options">
+        <div className="grid gap-2">
+          <Button variant="secondary" loading={acting === "print"} onClick={() => void handlePrint()} disabled={sortedSessions.length === 0}><Printer className="h-4 w-4" /> Print</Button>
+          <Button variant="secondary" loading={acting === "img"} onClick={() => void handleSaveImage()} disabled={sortedSessions.length === 0}><ImageDown className="h-4 w-4" /> Save bill as picture</Button>
+          <Button variant="secondary" loading={acting === "pdf"} onClick={() => void handleDownloadPdf()} disabled={sortedSessions.length === 0}><Download className="h-4 w-4" /> Download PDF</Button>
+          <Button variant="secondary" onClick={() => (setMoreOpen(false), void handleSharePdf())} disabled={sortedSessions.length === 0}><Share2 className="h-4 w-4" /> Share as PDF</Button>
+        </div>
+      </Modal>
 
       {/* Quick New Patient Modal */}
       <Modal open={creatingPatient} onClose={() => setCreatingPatient(false)} title="Quick New Patient" wide>

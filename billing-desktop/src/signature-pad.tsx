@@ -512,7 +512,7 @@ export function RenderedSignatureBlock({
     <div className="mt-10 flex items-end justify-between gap-6 pt-4">
       {showStamp ? (
         stampDataUrl ? (
-          <img src={stampDataUrl} alt="Clinic stamp" className="h-24 w-24 object-contain" />
+          <img src={stampDataUrl} alt="Clinic stamp" className="max-h-24 max-w-[62mm] object-contain" />
         ) : (
           <div className="grid h-22 w-22 place-items-center rounded-full border-2 border-dashed border-line text-center text-[10px] text-muted">
             Clinic Stamp
