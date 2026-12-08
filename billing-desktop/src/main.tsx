@@ -17,10 +17,13 @@ import { AppointmentInquiriesPage } from "./pages/inquiries";
 import { ReportsPage } from "./pages/reports";
 import { SettingsPage } from "./pages/settings";
 import { ToastProvider } from "./ui";
+import { setupInstallableApp } from "./install-app";
+
+setupInstallableApp();
 
 function Gate() {
   const { ready, user, needsSetup } = useAuth();
-  if (!ready) return <div className="grid min-h-screen place-items-center text-muted">Loading…</div>;
+  if (!ready) return <div className="grid min-h-dvh place-items-center text-muted">Loading…</div>;
   if (needsSetup) return <SetupPage />;
   if (!user) return (
     <AssistantProvider>

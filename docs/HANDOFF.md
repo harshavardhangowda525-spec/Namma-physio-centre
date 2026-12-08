@@ -62,7 +62,14 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Dec 8): review filter + Hostinger update steps
+## Latest changes (Dec 8): billing app installable on phones (PWA)
+- `billing-desktop/public/`: `manifest.webmanifest` (display `standalone`: full screen from the home-screen icon, no browser bar), icons (192/512/maskable/apple-touch from `build/icon.png`) and `sw.js`. The service worker caches only the app's own files; `/api` (patient/billing data) is never cached.
+- `src/install-app.tsx`: registers the service worker (skipped in Electron), "Install app" card (Android/Chrome one-tap prompt; iPhone shows Share → Add to Home Screen steps). Appears on the login screen, at the top of pages on phones (can be hidden) and in the sidebar/More drawer. It hides itself once installed.
+- `index.html`: manifest, theme colour, `viewport-fit=cover`, Apple web-app tags. Layout uses `100dvh` plus safe-area padding (notch/home bar). The sidebar badge says "Private & secure" online instead of "127.0.0.1".
+- Verified: Chrome reports no installability errors, the service worker registers and the phone layout renders. 65/65 tests.
+- Next: redeploy the Vercel project `namma-physio-billing`, then install it on the doctor's phone. Collect the client's further requirements.
+
+## Changes (Dec 8): review filter + Hostinger update steps
 - Owner decision: the website hides **1★ and 2★** review cards. `MIN_DISPLAY_RATING = 3` and `selectDisplayReviews()` in `website/src/lib/reviews.ts` also sort newest first. The rating and total still come from Google unfiltered. The /reviews page copy says "rated 3 stars and above".
 - Reviews are already dynamic once Google is connected: hourly page refresh plus an on-visit background sync every 8 h. On Hostinger the optional cron job runs a daily sync. **Without Google credentials the rating and count stay at the static snapshot.** Two ways to turn it on: GBP OAuth (free, ~14-day approval, all reviews; `docs/GOOGLE-REVIEWS-SETUP.md`) or the Places API key + Place ID (quick, rating/count + 5 reviews, needs Cloud billing).
 - `website/HOSTINGER-DEPLOY.md` §0 has click-by-click steps for updating the live Hostinger site (upload the new zip → redeploy), plus the optional GitHub auto-deploy.
