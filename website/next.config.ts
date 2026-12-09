@@ -11,6 +11,8 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   images: {
+    // Serve the bundled assets directly because Hostinger can fail on optimized variants.
+    unoptimized: true,
     formats: ["image/avif", "image/webp"],
     remotePatterns: [
       // Google review author photos (only used when reviews come from the Places API)
