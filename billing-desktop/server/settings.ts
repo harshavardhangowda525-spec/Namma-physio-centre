@@ -25,14 +25,25 @@ export const settingsSchema = z.object({
       .regex(/^[A-Za-z0-9-]+$/, "Letters, numbers and hyphens only")
       .optional()
       .default("NPC-DB"),
-    defaultSessionChargePaise: z.number().int().min(0).max(10_000_000).optional().default(120_000),
+    defaultSessionChargePaise: z.number().int().min(0).max(10_000_000).optional().default(50_000),
     padding: z.number().int().min(3).max(8),
     resetEachFinancialYear: z.boolean(),
     footerNote: z.string().max(500),
     terms: z.string().max(1000),
     showSignature: z.boolean(),
     showStamp: z.boolean(),
+    /** Sign & stamp: apply the doctor's saved signature automatically when he prints or shares a bill. */
+    autoSign: z.boolean().optional().default(true),
     defaultFormat: z.enum(["a4", "receipt"]),
+    /** Print on the clinic's pre-printed letterhead pad: no clinic name/address/footer, content kept between the margins. */
+    letterhead: z
+      .object({
+        enabled: z.boolean(),
+        topMm: z.number().int().min(0).max(120),
+        bottomMm: z.number().int().min(0).max(120),
+      })
+      .optional()
+      .default({ enabled: true, topMm: 45, bottomMm: 48 }),
   }),
   tax: z.object({
     enabled: z.boolean(),
@@ -74,14 +85,16 @@ export const defaultSettings: Settings = {
     prefix: "NPC",
     receiptPrefix: "RCPT",
     detailedBillPrefix: "NPC-DB",
-    defaultSessionChargePaise: 120_000, // ₹1,200 default session charge
+    defaultSessionChargePaise: 50_000, // ₹500 default session charge
     padding: 4,
     resetEachFinancialYear: true,
     footerNote: "Thank you for choosing Namma Physiotherapy Centre. Wishing you a smooth recovery.",
     terms: "This is a computer-generated physiotherapy billing document.",
     showSignature: true,
     showStamp: true,
+    autoSign: true,
     defaultFormat: "a4",
+    letterhead: { enabled: true, topMm: 45, bottomMm: 48 },
   },
   tax: { enabled: false, label: "GST", defaultRateBp: 0, note: "" },
   paymentMethods: ["Cash", "UPI", "Bank transfer", "Card"],

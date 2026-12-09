@@ -494,14 +494,18 @@ const MIGRATIONS: string[] = [
     ('Joint Pain Management', 120000, 0, 1)
   ON CONFLICT (name) DO NOTHING;
   `,
-  /* 6 — composite performance indexes for dashboard, filters, joins & sessions */ `
+  /* 6 — owner decision (Dec 8 2026): standard session price ₹500 instead of ₹1,200. Only prices still at ₹1,200 change; old bills keep their amounts. */ `
+  UPDATE services SET default_price = 50000 WHERE default_price = 120000;
+  UPDATE settings SET value = replace(value, '"defaultSessionChargePaise":120000', '"defaultSessionChargePaise":50000') WHERE key = 'app_settings';
+  `,
+  /* 7 — composite performance indexes for dashboard, filters, joins & sessions */ `
   CREATE INDEX IF NOT EXISTS invoices_status_date_idx ON invoices (status, invoice_date DESC, id DESC);
   CREATE INDEX IF NOT EXISTS appointments_status_date_idx ON appointments (status, date, time);
   CREATE INDEX IF NOT EXISTS invoice_items_invoice_idx ON invoice_items (invoice_id);
   CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions (user_id);
   CREATE INDEX IF NOT EXISTS clinical_notes_patient_idx ON clinical_notes (patient_id, created_at DESC);
   `,
-  /* 7 — bidirectional website appointment status & confirmed schedule mirroring */ `
+  /* 8 — bidirectional website appointment status & confirmed schedule mirroring */ `
   ALTER TABLE appointment_inquiries ADD COLUMN website_status TEXT NOT NULL DEFAULT 'pending_approval';
   ALTER TABLE appointment_inquiries ADD COLUMN confirmed_date TEXT;
   ALTER TABLE appointment_inquiries ADD COLUMN confirmed_time TEXT;
@@ -535,18 +539,17 @@ const PG_EXTRA: Record<number, string> = {
 };
 
 export async function migrate(db: DB) {
-  // Fast-path check: on warm schemas, skip DDL + advisory lock transaction (saves 5 sequential round-trips on serverless cold starts).
+  const readVersion = () => db.prepare("SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations").get() as Promise<{ v: number }>;
   try {
-    const fast = (await db.prepare("SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations").get()) as { v: number } | undefined;
-    if (fast && Number(fast.v) >= MIGRATIONS.length) return;
-  } catch {
-    // schema_migrations does not exist yet — proceed with full locked migration
+    if ((await readVersion()).v >= MIGRATIONS.length) return;
+  } catch (err) {
+    // A new database has no migration ledger yet.
+    if ((err as { code?: string }).code !== "42P01") throw err;
   }
-  await db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
   await db.transaction(async () => {
-    // Serialise concurrent cold starts (several serverless instances may boot at once).
     if (db.kind === "postgres") await db.exec("SELECT pg_advisory_xact_lock(918273645)");
-    const row = (await db.prepare("SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations").get()) as { v: number };
+    await db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
+    const row = await readVersion();
     for (let v = row.v; v < MIGRATIONS.length; v++) {
       await db.exec(toPgDdl(MIGRATIONS[v]) + "\n" + (PG_EXTRA[v] ?? ""));
       await db.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)").run(v + 1, nowIso());

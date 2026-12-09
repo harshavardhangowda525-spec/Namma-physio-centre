@@ -56,7 +56,32 @@ function tryAddPngOrJpeg(doc: jsPDF, dataUrl: string | null | undefined, x: numb
   }
 }
 
+/** Draws an image inside a box without stretching it (keeps its shape), aligned left/centre and to the bottom. */
+function addImageFit(doc: jsPDF, dataUrl: string | null | undefined, x: number, y: number, maxW: number, maxH: number, align: "left" | "center" = "left") {
+  if (!dataUrl || !dataUrl.startsWith("data:image/")) return false;
+  try {
+    const p = doc.getImageProperties(dataUrl);
+    const k = Math.min(maxW / p.width, maxH / p.height);
+    const w = p.width * k, h = p.height * k;
+    const dx = align === "center" ? x + (maxW - w) / 2 : x;
+    return tryAddPngOrJpeg(doc, dataUrl, dx, y + (maxH - h), w, h);
+  } catch {
+    return tryAddPngOrJpeg(doc, dataUrl, x, y, maxW, maxH);
+  }
+}
+
+/**
+ * Pre-printed letterhead pad: the clinic's own pads already carry the name/logo at the top and the
+ * phone/email/address band at the bottom, so documents print only in the blank area between.
+ */
+export function letterheadArea(s: Settings, pageH = 297) {
+  const lh = s.invoice.letterhead;
+  const on = !!lh?.enabled;
+  return { on, top: on ? lh!.topMm : 16, limit: on ? pageH - lh!.bottomMm : pageH - 16 };
+}
+
 function drawBrandHeader(doc: jsPDF, s: Settings, x: number, y: number): number {
+  if (s.invoice.letterhead?.enabled) return letterheadArea(s, doc.internal.pageSize.getHeight()).top;
   if (!tryAddPngOrJpeg(doc, s.clinic.logoDataUrl, x, y, 13, 13) && !tryAddPngOrJpeg(doc, BRAND_LOGO, x, y, 13, 13)) {
     doc.setFillColor(...NAVY);
     doc.roundedRect(x, y, 13, 13, 3, 3, "F");
@@ -138,14 +163,25 @@ function drawSignatureAndFooter(
   signature?: DocumentSignatureRecord | null,
 ) {
   const pageH = doc.internal.pageSize.getHeight();
-  let y = Math.max(startY + 8, pageH - 58);
-  if (y > pageH - 46) {
-    doc.addPage();
-    y = 28;
+  const LH = letterheadArea(s, pageH);
+  let y: number;
+  if (LH.on) {
+    // Signature block sits just above the pre-printed footer band
+    y = Math.max(startY + 6, LH.limit - 34);
+    if (y + 32 > LH.limit) {
+      doc.addPage();
+      y = LH.top + 4;
+    }
+  } else {
+    y = Math.max(startY + 8, pageH - 58);
+    if (y > pageH - 46) {
+      doc.addPage();
+      y = 28;
+    }
   }
 
   if (s.invoice.showStamp) {
-    if (!tryAddPngOrJpeg(doc, s.clinic.stampDataUrl, 19, y + 1, 22, 22)) {
+    if (!addImageFit(doc, s.clinic.stampDataUrl, 17, y + 1, 52, 24)) {
       doc.setDrawColor(...LINE);
       doc.setLineDashPattern([1.5, 1.5], 0);
       doc.circle(30, y + 12, 11, "S");
@@ -159,7 +195,7 @@ function drawSignatureAndFooter(
 
   if (s.invoice.showSignature || signature) {
     if (signature?.imageDataUrl) {
-      tryAddPngOrJpeg(doc, signature.imageDataUrl, 143, y + 1, 46, 15);
+      addImageFit(doc, signature.imageDataUrl, 140, y + 1, 52, 15, "center");
     }
     doc.setDrawColor(...NAVY);
     doc.setLineWidth(0.4);
@@ -183,6 +219,16 @@ function drawSignatureAndFooter(
     }
   }
 
+  // On the letterhead pad the bottom band is pre-printed: no footer line, note or terms.
+  if (LH.on) {
+    if (IS_DEMO) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.2);
+      doc.setTextColor(...MUTED);
+      doc.text("Sample demonstration document (fictional patient data)", 105, LH.limit - 1, { align: "center" });
+    }
+    return;
+  }
   const fy = pageH - 16;
   doc.setDrawColor(...LINE);
   doc.setLineWidth(0.3);
@@ -240,31 +286,40 @@ export type PdfInvoiceData = {
 };
 
 export function downloadInvoicePdf(data: PdfInvoiceData, s: Settings, fileName: string) {
+  buildInvoicePdfDoc(data, s).save(fileName.endsWith(".pdf") ? fileName : `${fileName}.pdf`);
+}
+
+export function buildInvoicePdfDoc(data: PdfInvoiceData, s: Settings): jsPDF {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const { invoice: inv, items, payments } = data;
   const isVoid = inv.status === "void";
   const balance = isVoid ? 0 : Math.max(0, inv.total - inv.paid);
   const showTax = inv.tax_total > 0;
 
+  const LH = letterheadArea(s, doc.internal.pageSize.getHeight());
   const headerBottom = drawBrandHeader(doc, s, 16, 16);
+  const T = LH.on ? LH.top - 16 : 0; // shift the title block down below the pre-printed header
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
   doc.setTextColor(...TEAL);
-  doc.text("INVOICE", 194, 19, { align: "right" });
+  doc.text("INVOICE", 194, 19 + T, { align: "right" });
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(12);
   doc.setTextColor(...NAVY);
-  doc.text(cleanText(inv.invoice_no), 194, 25, { align: "right" });
+  doc.text(cleanText(inv.invoice_no), 194, 25 + T, { align: "right" });
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(...MUTED);
-  doc.text(`Date: ${fmtPdfDate(inv.invoice_date)}`, 194, 30, { align: "right" });
-  drawStatusPill(doc, inv.status, 194, 36.5);
+  doc.text(`Date: ${fmtPdfDate(inv.invoice_date)}`, 194, 30 + T, { align: "right" });
+  drawStatusPill(doc, inv.status, 194, 36.5 + T);
 
-  let y = Math.max(headerBottom + 4, 44);
+  let y = LH.on ? LH.top + 24 : Math.max(headerBottom + 4, 44);
+  // Page-break limits measured from the bottom of the printable area
+  const room = LH.on ? LH.limit - (297 - 16) : 0;
+  const newPageY = LH.on ? LH.top + 4 : 20;
   doc.setDrawColor(...NAVY);
   doc.setLineWidth(0.6);
   doc.line(16, y, 194, y);
@@ -339,9 +394,9 @@ export function downloadInvoicePdf(data: PdfInvoiceData, s: Settings, fileName: 
       82,
     ) as string[];
     const rowH = Math.max(8.5, descLines.length * 4.2 + 3.5);
-    if (y + rowH > 245) {
+    if (y + rowH > 245 + room) {
       doc.addPage();
-      y = 20;
+      y = newPageY;
     }
     if (idx % 2 === 1) {
       doc.setFillColor(251, 250, 247);
@@ -368,9 +423,9 @@ export function downloadInvoicePdf(data: PdfInvoiceData, s: Settings, fileName: 
   });
 
   y += 6;
-  if (y > 225) {
+  if (y > 225 + room) {
     doc.addPage();
-    y = 20;
+    y = newPageY;
   }
 
   const leftY = y;
@@ -427,9 +482,9 @@ export function downloadInvoicePdf(data: PdfInvoiceData, s: Settings, fileName: 
   y = Math.max(notesBottom, ty) + 8;
 
   if (payments.length > 0) {
-    if (y > 230) {
+    if (y > 230 + room) {
       doc.addPage();
-      y = 20;
+      y = newPageY;
     }
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8);
@@ -464,7 +519,12 @@ export function downloadInvoicePdf(data: PdfInvoiceData, s: Settings, fileName: 
   }
 
   drawSignatureAndFooter(doc, s, y, data.signature);
-  doc.save(fileName.endsWith(".pdf") ? fileName : `${fileName}.pdf`);
+  return doc;
+}
+
+/** Same settings, but with the clinic's own header and footer drawn: for pictures sent on WhatsApp (no pre-printed pad). */
+export function digitalCopySettings(s: Settings): Settings {
+  return { ...s, invoice: { ...s.invoice, letterhead: { ...(s.invoice.letterhead ?? { topMm: 45, bottomMm: 48 }), enabled: false } } } as Settings;
 }
 
 export type PdfReceiptData = {
@@ -484,24 +544,26 @@ export type PdfReceiptData = {
 
 export function downloadReceiptPdf(p: PdfReceiptData, s: Settings, fileName: string) {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const LH = letterheadArea(s, doc.internal.pageSize.getHeight());
   const headerBottom = drawBrandHeader(doc, s, 16, 16);
+  const T = LH.on ? LH.top - 16 : 0;
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
   doc.setTextColor(...TEAL);
-  doc.text("PAYMENT RECEIPT", 194, 19, { align: "right" });
+  doc.text("PAYMENT RECEIPT", 194, 19 + T, { align: "right" });
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(12);
   doc.setTextColor(...NAVY);
-  doc.text(cleanText(p.receipt_no), 194, 25, { align: "right" });
+  doc.text(cleanText(p.receipt_no), 194, 25 + T, { align: "right" });
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(...MUTED);
-  doc.text(`Date: ${fmtPdfDate(p.paid_on)}`, 194, 30.5, { align: "right" });
+  doc.text(`Date: ${fmtPdfDate(p.paid_on)}`, 194, 30.5 + T, { align: "right" });
 
-  let y = Math.max(headerBottom + 5, 42);
+  let y = LH.on ? LH.top + 20 : Math.max(headerBottom + 5, 42);
   doc.setDrawColor(...NAVY);
   doc.setLineWidth(0.6);
   doc.line(16, y, 194, y);
@@ -704,7 +766,16 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
   const endDate = b.treatmentEndDate || sessions[sessions.length - 1]?.date || "";
 
   // Clinic title drawn at the top of EVERY page so each sheet of the bill is identifiable on its own
+  // Letterhead pad: nothing is drawn in the pre-printed header/footer areas, and rows are a little
+  // more compact so 15 dates + totals + signature fit in the blank area of one sheet.
+  const LH = letterheadArea(s, pageH);
+  const M = LH.on
+    ? { titleH: 7, infoH: 5.8, spacerH: 4.5, headH: 6.5, rowMin: 6.0, totH: 7, wordsMin: 7.5, font: 10.5, sigH: 30, gap: 5 }
+    : { titleH: 8.5, infoH: 7.4, spacerH: 6.5, headH: 8, rowMin: 7.2, totH: 8, wordsMin: 8.5, font: 11, sigH: 38, gap: 8 };
+  const textY = (h: number) => h / 2 + 1.5; // baseline that vertically centres ~11pt text in a row of height h
+
   const drawClinicTitle = (): number => {
+    if (LH.on) return LH.top;
     doc.setFont("times", "bold");
     doc.setFontSize(13.5);
     doc.setTextColor(0, 0, 0);
@@ -733,8 +804,12 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
     doc.setFontSize(10.5);
     doc.text("DETAILED PHYSIOTHERAPY BILL (continued)", xSl + 2.5, y + 5);
     doc.setFont("times", "normal");
-    const ref = cleanText(`${b.patientName}  |  Bill No. ${b.billNo}`);
-    doc.text((doc.splitTextToSize(ref, tableW * 0.42) as string[])[0] ?? "", rightX - 2.5, y + 5, { align: "right" });
+    doc.setFontSize(9.5);
+    // Keep the bill number whole; shorten the patient name if space is tight
+    const billRef = `Bill No. ${cleanText(b.billNo)}`;
+    const nameRoom = tableW * 0.58 - doc.getTextWidth(`  |  ${billRef}`);
+    const name = (doc.splitTextToSize(cleanText(b.patientName), Math.max(20, nameRoom)) as string[])[0] ?? "";
+    doc.text(`${name}  |  ${billRef}`, rightX - 2.5, y + 5, { align: "right" });
     y += ch;
   };
 
@@ -745,12 +820,12 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
   doc.setTextColor(0, 0, 0);
 
   // Row 0: DETAILED PHYSIOTHERAPY BILL (spans cols 1-4 | col 5 cell as in reference TableGrid)
-  const titleH = 8.5;
+  const titleH = M.titleH;
   doc.rect(xSl, y, wSl + wDate + wDay + wPart, titleH, "S");
   doc.rect(xAmt, y, wAmt, titleH, "S");
   doc.setFont("times", "bold");
   doc.setFontSize(11.5);
-  doc.text("DETAILED PHYSIOTHERAPY BILL", xSl + 2.5, y + 5.7);
+  doc.text("DETAILED PHYSIOTHERAPY BILL", xSl + 2.5, y + textY(titleH) + 0.2);
   y += titleH;
 
   // Rows 1–7: Patient Information Grid (Cols 1+2 right-aligned bold label | Cols 3+4 centered value | Col 5 cell)
@@ -766,25 +841,25 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
     ["Bill Date", b.billDate ? formatRefHeaderDate(b.billDate) : ""],
   ];
 
-  const infoH = 7.4;
+  const infoH = M.infoH;
   for (const [label, val] of infoRows) {
     doc.rect(xSl, y, labelW, infoH, "S");
     doc.rect(xDay, y, valW, infoH, "S");
     doc.rect(xAmt, y, wAmt, infoH, "S");
 
     doc.setFont("times", "bold");
-    doc.setFontSize(11);
-    doc.text(label, xDay - 2.2, y + 5, { align: "right" });
+    doc.setFontSize(M.font);
+    doc.text(label, xDay - 2.2, y + textY(infoH), { align: "right" });
 
     doc.setFont("times", "normal");
-    doc.setFontSize(11);
+    doc.setFontSize(M.font);
     const fitVal = (doc.splitTextToSize(cleanText(val), valW - 4) as string[])[0] ?? "";
-    doc.text(fitVal, xDay + valW / 2, y + 5, { align: "center" });
+    doc.text(fitVal, xDay + valW / 2, y + textY(infoH), { align: "center" });
     y += infoH;
   }
 
   // Row 8: Blank grid spacer row (exact match to R8 in reference docx)
-  const spacerH = 6.5;
+  const spacerH = M.spacerH;
   doc.rect(xSl, y, wSl, spacerH, "S");
   doc.rect(xDate, y, wDate, spacerH, "S");
   doc.rect(xDay, y, wDay, spacerH, "S");
@@ -794,7 +869,7 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
 
   // Shaded 5-column table header (repeated on every page!)
   const drawSessionHeader = () => {
-    const hh = 8;
+    const hh = M.headH;
     doc.setFillColor(190, 188, 188);
     doc.rect(xSl, y, tableW, hh, "FD");
     doc.line(xDate, y, xDate, y + hh);
@@ -803,13 +878,14 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
     doc.line(xAmt, y, xAmt, y + hh);
 
     doc.setFont("times", "bold");
-    doc.setFontSize(11);
+    doc.setFontSize(M.font);
     doc.setTextColor(0, 0, 0);
-    doc.text("Sl. No", xSl + wSl / 2, y + 5.4, { align: "center" });
-    doc.text("Date", xDate + wDate / 2, y + 5.4, { align: "center" });
-    doc.text("Day", xDay + wDay / 2, y + 5.4, { align: "center" });
-    doc.text("Particulars", xPart + wPart / 2, y + 5.4, { align: "center" });
-    doc.text("Amount (Rs.)", xAmt + 2, y + 5.4);
+    const hy = y + textY(hh);
+    doc.text("Sl. No", xSl + wSl / 2, hy, { align: "center" });
+    doc.text("Date", xDate + wDate / 2, hy, { align: "center" });
+    doc.text("Day", xDay + wDay / 2, hy, { align: "center" });
+    doc.text("Particulars", xPart + wPart / 2, hy, { align: "center" });
+    doc.text("Amount (Rs.)", xAmt + 2, hy);
     y += hh;
   };
 
@@ -818,11 +894,11 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
   // Session rows: exactly 15 dates per page (client requirement). Dates 16–30 go on page 2, 31–45 on page 3, etc.
   // A page also breaks early if very long "Particulars" text would run off the sheet.
   const ROWS_PER_PAGE = 15;
-  const bottomLimit = pageH - 22;
+  const bottomLimit = LH.on ? LH.limit - 4 : pageH - 22;
   let rowsOnPage = 0;
   sessions.forEach((row, idx) => {
     const partLines = doc.splitTextToSize(cleanText(row.particulars || "Physiotherapy Charges"), wPart - 4) as string[];
-    const rh = Math.max(7.2, partLines.length * 4.8 + 2.4);
+    const rh = partLines.length > 1 ? Math.max(M.rowMin, partLines.length * 4.6 + 2.2) : M.rowMin;
 
     if (rowsOnPage >= ROWS_PER_PAGE || y + rh > bottomLimit) {
       rowsOnPage = 0;
@@ -837,13 +913,14 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
     doc.rect(xAmt, y, wAmt, rh, "S");
 
     doc.setFont("times", "normal");
-    doc.setFontSize(11);
+    doc.setFontSize(M.font);
     doc.setTextColor(0, 0, 0);
-    doc.text(String(idx + 1), xSl + wSl / 2, y + 5, { align: "center" });
-    doc.text(formatRefSessionDate(row.date), xDate + 2, y + 5);
-    doc.text(dayOfWeekName(row.date), xDay + 2, y + 5);
-    doc.text(partLines, xPart + 2, y + 5);
-    doc.text(formatRupeeNumber(row.amount, false), rightX - 2.2, y + 5, { align: "right" });
+    const ry = y + (partLines.length > 1 ? 4.6 : textY(rh));
+    doc.text(String(idx + 1), xSl + wSl / 2, ry, { align: "center" });
+    doc.text(formatRefSessionDate(row.date), xDate + 2, ry);
+    doc.text(dayOfWeekName(row.date), xDay + 2, ry);
+    doc.text(partLines, xPart + 2, ry);
+    doc.text(formatRupeeNumber(row.amount, false), rightX - 2.2, ry, { align: "right" });
     y += rh;
     rowsOnPage += 1;
   });
@@ -851,8 +928,8 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
   // Ensure Totals + Amount in Words fit cleanly without orphan split
   const wordsText = `Amount in Words: ${cleanText(rupeesInWords(totalPaise))}`;
   const wordsLines = doc.splitTextToSize(wordsText, tableW - 5) as string[];
-  const wordsH = Math.max(8.5, wordsLines.length * 5 + 3.5);
-  const totalsBlockH = spacerH + 8 + wordsH;
+  const wordsH = Math.max(M.wordsMin, wordsLines.length * 4.8 + 3);
+  const totalsBlockH = spacerH + M.totH + wordsH;
 
   if (y + totalsBlockH > bottomLimit) {
     startContinuationPage();
@@ -868,64 +945,64 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
   y += spacerH;
 
   // Total N sessions row
-  const totH = 8;
+  const totH = M.totH;
   doc.rect(xSl, y, wSl, totH, "S");
   doc.rect(xDate, y, wDate, totH, "S");
   doc.rect(xDay, y, wDay, totH, "S");
   doc.rect(xPart, y, wPart, totH, "S");
   doc.rect(xAmt, y, wAmt, totH, "S");
   doc.setFont("times", "bold");
-  doc.setFontSize(11);
-  doc.text(`Total ${sessions.length} session${sessions.length === 1 ? "" : "s"}`, xSl + wSl / 2, y + 5.4, {
+  doc.setFontSize(M.font);
+  doc.text(`Total ${sessions.length} session${sessions.length === 1 ? "" : "s"}`, xSl + wSl / 2, y + textY(totH), {
     align: "center",
   });
-  doc.text(formatRupeeNumber(totalPaise, true), rightX - 2.2, y + 5.4, { align: "right" });
+  doc.text(formatRupeeNumber(totalPaise, true), rightX - 2.2, y + textY(totH), { align: "right" });
   y += totH;
 
   // Amount in Words row
   doc.rect(xSl, y, tableW, wordsH, "S");
   doc.setFont("times", "bold");
-  doc.setFontSize(11);
-  doc.text(wordsLines, xSl + 2.5, y + 5.6);
+  doc.setFontSize(M.font);
+  doc.text(wordsLines, xSl + 2.5, y + (wordsLines.length > 1 ? 4.9 : textY(wordsH)));
   y += wordsH;
 
   // Signature & Clinic Stamp Block below totals (client-requested enhancement)
-  const sigBlockH = 38;
-  if (y + sigBlockH > pageH - 14) {
+  const sigBlockH = M.sigH;
+  if (y + M.gap + sigBlockH > (LH.on ? LH.limit : pageH - 14)) {
     startContinuationPage();
-    y += 8;
-  } else {
-    y += 8;
   }
+  y += M.gap;
+  const stamp = LH.on ? 21 : 24;
 
   if (s.invoice.showStamp) {
-    if (!tryAddPngOrJpeg(doc, s.clinic.stampDataUrl, leftX + 4, y, 24, 24)) {
+    if (!addImageFit(doc, s.clinic.stampDataUrl, leftX + 2, y, stamp * 2.3, stamp)) {
       doc.setDrawColor(150, 150, 150);
       doc.setLineDashPattern([1.5, 1.5], 0);
-      doc.circle(leftX + 16, y + 12, 11.5, "S");
+      doc.circle(leftX + 4 + stamp / 2, y + stamp / 2, stamp / 2 - 0.5, "S");
       doc.setLineDashPattern([], 0);
       doc.setFont("times", "normal");
       doc.setFontSize(8);
       doc.setTextColor(110, 110, 110);
-      doc.text("Clinic Stamp", leftX + 16, y + 12.8, { align: "center" });
+      doc.text("Clinic Stamp", leftX + 4 + stamp / 2, y + stamp / 2 + 0.8, { align: "center" });
     }
   }
 
   const sigCenterX = rightX - 30;
+  const sigLineY = LH.on ? 14.5 : 17.5;
   if (b.signature?.imageDataUrl) {
-    tryAddPngOrJpeg(doc, b.signature.imageDataUrl, sigCenterX - 24, y, 48, 16);
+    addImageFit(doc, b.signature.imageDataUrl, sigCenterX - 26, y, 52, LH.on ? 13.5 : 16, "center");
   }
   doc.setDrawColor(0, 0, 0);
   doc.setLineWidth(0.35);
-  doc.line(sigCenterX - 28, y + 17.5, sigCenterX + 28, y + 17.5);
+  doc.line(sigCenterX - 28, y + sigLineY, sigCenterX + 28, y + sigLineY);
 
   doc.setFont("times", "bold");
   doc.setFontSize(10.5);
   doc.setTextColor(0, 0, 0);
   const signerLabel = b.signature?.signerName || s.clinic.signerName || "Dr. Sunil Kumar PT";
-  doc.text(cleanText(signerLabel), sigCenterX, y + 22, { align: "center" });
+  doc.text(cleanText(signerLabel), sigCenterX, y + sigLineY + 4.5, { align: "center" });
 
-  let metaY = y + 26.2;
+  let metaY = y + sigLineY + 8.5;
   doc.setFont("times", "normal");
   doc.setFontSize(9.2);
   const qual = b.signature?.signerQualification || s.clinic.signerQualification || "";
@@ -945,7 +1022,7 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
     doc.setFont("times", "italic");
     doc.setFontSize(8);
     doc.setTextColor(120, 120, 120);
-    doc.text("Sample demonstration document (fictional patient data)", 105, pageH - 8, { align: "center" });
+    doc.text("Sample demonstration document (fictional patient data)", 105, LH.on ? LH.limit - 1 : pageH - 8, { align: "center" });
   }
 
   const pageCount = doc.getNumberOfPages();
@@ -955,7 +1032,9 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
       doc.setFont("times", "normal");
       doc.setFontSize(8.5);
       doc.setTextColor(90, 90, 90);
-      doc.text(`Page ${i} of ${pageCount}`, rightX, pageH - 12, { align: "right" });
+      // On the pad, page numbers go bottom-left just above the pre-printed band (clear of the signature)
+      if (LH.on) doc.text(`Page ${i} of ${pageCount}`, leftX, LH.limit - 0.5);
+      else doc.text(`Page ${i} of ${pageCount}`, rightX, pageH - 12, { align: "right" });
     }
     doc.setPage(pageCount);
   }
@@ -1011,4 +1090,33 @@ export async function shareOrDownloadPdfFile(opts: {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
   return { method: "downloaded" };
+}
+
+/** One-page test sheet to line up printing with the pre-printed letterhead pad. */
+export function downloadLetterheadTestPdf(s: Settings) {
+  const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const pageH = doc.internal.pageSize.getHeight();
+  const LH = letterheadArea({ ...s, invoice: { ...s.invoice, letterhead: { ...(s.invoice.letterhead ?? { topMm: 45, bottomMm: 48 }), enabled: true } } } as Settings, pageH);
+  doc.setDrawColor(200, 30, 60);
+  doc.setLineWidth(0.4);
+  doc.setLineDashPattern([2, 1.5], 0);
+  doc.line(8, LH.top, 202, LH.top);
+  doc.line(8, LH.limit, 202, LH.limit);
+  doc.setLineDashPattern([], 0);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  doc.setTextColor(200, 30, 60);
+  doc.text(`Printed header must end ABOVE this line (${Math.round(LH.top)} mm from top)`, 105, LH.top - 2, { align: "center" });
+  doc.text(`Printed footer must start BELOW this line (${Math.round(pageH - LH.limit)} mm from bottom)`, 105, LH.limit + 5, { align: "center" });
+  doc.setDrawColor(...NAVY);
+  doc.setLineWidth(0.3);
+  doc.rect(20, LH.top + 6, 170, LH.limit - LH.top - 12);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(11);
+  doc.setTextColor(...NAVY);
+  doc.text("Bills will print inside this box.", 105, (LH.top + LH.limit) / 2, { align: "center" });
+  doc.setFontSize(8.5);
+  doc.setTextColor(...MUTED);
+  doc.text("Print at 100% / Actual size (not 'Fit to page') on one sheet of the clinic pad.", 105, (LH.top + LH.limit) / 2 + 6, { align: "center" });
+  doc.save("letterhead-alignment-test.pdf");
 }

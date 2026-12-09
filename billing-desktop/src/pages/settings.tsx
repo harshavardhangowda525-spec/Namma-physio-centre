@@ -1,3 +1,4 @@
+import { downloadLetterheadTestPdf } from "../pdf";
 import { AlertTriangle, CheckCircle2, FolderOpen, HardDrive, PenTool, Plus, RotateCcw, ShieldCheck, Trash2, Upload, X, Download } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
@@ -7,11 +8,12 @@ import type { Settings } from "../../server/settings";
 import { del, get, post, put } from "../api";
 import { useAuth } from "../auth";
 import { SignatureCanvasPad } from "../signature-pad";
+import { SignStampSetup } from "../sign-stamp-setup";
 import { ChangePasswordPage } from "./login";
 import { Button, Empty, ErrorNote, Field, Modal, MoneyInput, PageTitle, fmtDateTime, money, todayLocal, useLoad, useToast } from "../ui";
 import { BRAND_LOGO } from "../brand";
 
-type Tab = "clinic" | "invoice" | "catalogue" | "users" | "backups" | "audit" | "privacy" | "account";
+type Tab = "clinic" | "sign" | "invoice" | "catalogue" | "users" | "backups" | "audit" | "privacy" | "account";
 
 export function SettingsPage() {
   const { can, user } = useAuth();
@@ -19,6 +21,7 @@ export function SettingsPage() {
   const admin = can("settings.write");
   const tabs: { id: Tab; label: string; show: boolean }[] = [
     { id: "clinic", label: "Clinic", show: admin },
+    { id: "sign", label: "Sign & stamp", show: admin || can("signatures.manage") },
     { id: "invoice", label: "Invoices & tax", show: admin },
     { id: "catalogue", label: "Services & payments", show: admin },
     { id: "users", label: "Staff accounts", show: can("users.manage") },
@@ -36,10 +39,8 @@ export function SettingsPage() {
         ? "catalogue"
         : raw === "security"
           ? "account"
-          : raw === "signatures"
-            ? admin
-              ? "clinic"
-              : "account"
+          : raw === "signatures" || raw === "stamp"
+            ? "sign"
             : (raw as Tab);
     return visible.find((x) => x.id === mapped)?.id ?? null;
   };
@@ -68,6 +69,7 @@ export function SettingsPage() {
         </nav>
         <div className="min-w-0">
           {(tab === "clinic" || tab === "invoice" || tab === "catalogue" || tab === "privacy") && <SettingsForm tab={tab} />}
+          {tab === "sign" && <SignStampSetup />}
           {tab === "users" && <Users />}
           {tab === "backups" && <Backups />}
           {tab === "audit" && <Audit />}
@@ -201,7 +203,7 @@ function SettingsForm({ tab }: { tab: "clinic" | "invoice" | "catalogue" | "priv
             <Field label="Receipt prefix"><input className="input" value={s.invoice.receiptPrefix} onChange={(e) => up("invoice", { receiptPrefix: e.target.value })} /></Field>
             <Field label="Detailed Bill prefix"><input className="input" value={s.invoice.detailedBillPrefix ?? "NPC-DB"} onChange={(e) => up("invoice", { detailedBillPrefix: e.target.value })} /></Field>
             <Field label="Number of digits"><input className="input" type="number" min={3} max={8} value={s.invoice.padding} onChange={(e) => up("invoice", { padding: Number(e.target.value) })} /></Field>
-            <Field label="Default Detailed Bill session charge" hint="Applied automatically to new Detailed Bills"><MoneyInput value={s.invoice.defaultSessionChargePaise ?? 120_000} onChange={(v) => up("invoice", { defaultSessionChargePaise: v })} /></Field>
+            <Field label="Default Detailed Bill session charge" hint="Applied automatically to new Detailed Bills"><MoneyInput value={s.invoice.defaultSessionChargePaise ?? 50_000} onChange={(v) => up("invoice", { defaultSessionChargePaise: v })} /></Field>
           </div>
           <label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" className="accent-teal-600" checked={s.invoice.resetEachFinancialYear} onChange={(e) => up("invoice", { resetEachFinancialYear: e.target.checked })} /> Restart numbering each financial year (April–March) and include the year</label>
           <CounterReset fy={s.invoice.resetEachFinancialYear ? fy : "all"} />
@@ -215,6 +217,39 @@ function SettingsForm({ tab }: { tab: "clinic" | "invoice" | "catalogue" | "priv
               <Field label="Tax note on invoice" className="md:col-span-3"><input className="input" value={s.tax.note} onChange={(e) => up("tax", { note: e.target.value })} /></Field>
             </div>
           )}
+        </Section>
+        <Section
+          title="Clinic letterhead pad"
+          desc="Your printed pads already show the clinic name and logo at the top and the phone, email and address band at the bottom. When this is on, bills, invoices and receipts print only in the blank space between, with no clinic heading of their own."
+        >
+          {(() => {
+            const lh = s.invoice.letterhead ?? { enabled: true, topMm: 45, bottomMm: 48 };
+            const setLh = (patch: Partial<typeof lh>) => up("invoice", { letterhead: { ...lh, ...patch } });
+            return (
+              <div className="space-y-4">
+                <label className="flex items-center gap-2 text-sm font-semibold text-navy-900">
+                  <input type="checkbox" className="h-5 w-5 accent-teal-600" checked={lh.enabled} onChange={(e) => setLh({ enabled: e.target.checked })} />
+                  Print on clinic letterhead pad (A4)
+                </label>
+                {lh.enabled && (
+                  <>
+                    <div className="grid gap-4 sm:grid-cols-2 md:max-w-lg">
+                      <Field label="Space for printed header (mm)" hint="From the top edge of the page to just below the green line">
+                        <input className="input" type="number" min={0} max={120} value={lh.topMm} onChange={(e) => setLh({ topMm: Math.max(0, Math.min(120, Math.round(Number(e.target.value) || 0))) })} />
+                      </Field>
+                      <Field label="Space for printed footer (mm)" hint="From the bottom edge of the page to just above the green band">
+                        <input className="input" type="number" min={0} max={120} value={lh.bottomMm} onChange={(e) => setLh({ bottomMm: Math.max(0, Math.min(120, Math.round(Number(e.target.value) || 0))) })} />
+                      </Field>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button variant="secondary" onClick={() => downloadLetterheadTestPdf(s)}><Download className="h-4 w-4" /> Download alignment test page</Button>
+                      <p className="text-xs text-muted">Print it on one pad sheet: the dashed lines must sit just inside the printed header and footer. Adjust the numbers, save, and test again.</p>
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })()}
         </Section>
         <Section title="Layout">
           <div className="grid gap-4 md:grid-cols-2">

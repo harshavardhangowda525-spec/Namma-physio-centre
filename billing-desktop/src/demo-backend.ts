@@ -2071,7 +2071,7 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
     const from = query.get("from") || "0000-01-01";
     const to = query.get("to") || "9999-12-31";
     if (to < from) throw new DemoApiError(400, "End date cannot be earlier than start date");
-    const defaultCharge = st.settings.invoice.defaultSessionChargePaise ?? 120_000;
+    const defaultCharge = st.settings.invoice.defaultSessionChargePaise ?? 50_000;
     const sessions = st.appointments
       .filter((a) => a.patient_id === patientId && a.status === "completed" && a.date >= from && a.date <= to)
       .sort((a, c) => (a.date + a.time).localeCompare(c.date + c.time) || a.id - c.id)
@@ -2131,7 +2131,7 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
       treatment_start_date: String(b.treatmentStartDate),
       treatment_end_date: String(b.treatmentEndDate),
       bill_date: billDate,
-      default_charge: Number(b.defaultCharge ?? 120_000),
+      default_charge: Number(b.defaultCharge ?? 50_000),
       total_sessions: calc.totalSessions,
       total_amount: calc.totalAmount,
       amount_in_words: calc.amountInWords,
@@ -2193,7 +2193,7 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
         treatment_start_date: String(b.treatmentStartDate),
         treatment_end_date: String(b.treatmentEndDate),
         bill_date: String(b.billDate),
-        default_charge: Number(b.defaultCharge ?? 120_000),
+        default_charge: Number(b.defaultCharge ?? 50_000),
         total_sessions: calc.totalSessions,
         total_amount: calc.totalAmount,
         amount_in_words: calc.amountInWords,

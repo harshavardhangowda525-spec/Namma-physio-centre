@@ -17,7 +17,7 @@ export const WEBSITE_SERVICES: readonly WebsiteServiceOption[] = [
   {
     slug: "physiotherapy-consultation",
     title: "Physiotherapy Consultation & Treatment",
-    defaultPricePaise: 120_000,
+    defaultPricePaise: 50_000,
     conditions: [
       "Joint and muscle pain",
       "Stiffness and limited functional mobility",
@@ -28,7 +28,7 @@ export const WEBSITE_SERVICES: readonly WebsiteServiceOption[] = [
   {
     slug: "back-and-neck-pain",
     title: "Back and Neck Pain Physiotherapy",
-    defaultPricePaise: 120_000,
+    defaultPricePaise: 50_000,
     conditions: [
       "Intervertebral Disc Prolapse (IVDP)",
       "Lumbar spondylosis",
@@ -42,7 +42,7 @@ export const WEBSITE_SERVICES: readonly WebsiteServiceOption[] = [
   {
     slug: "shoulder-pain-rehabilitation",
     title: "Shoulder Pain Rehabilitation",
-    defaultPricePaise: 120_000,
+    defaultPricePaise: 50_000,
     conditions: [
       "Frozen shoulder (stiffness)",
       "Post-arthroscopic shoulder rehabilitation",
@@ -54,7 +54,7 @@ export const WEBSITE_SERVICES: readonly WebsiteServiceOption[] = [
   {
     slug: "knee-injury-rehabilitation",
     title: "Knee Injury Rehabilitation",
-    defaultPricePaise: 120_000,
+    defaultPricePaise: 50_000,
     conditions: [
       "Meniscus injuries",
       "Ligament problems",
@@ -69,7 +69,7 @@ export const WEBSITE_SERVICES: readonly WebsiteServiceOption[] = [
   {
     slug: "sports-injury-rehabilitation",
     title: "Sports Injury Rehabilitation",
-    defaultPricePaise: 120_000,
+    defaultPricePaise: 50_000,
     conditions: [
       "Sports-related ligament problems",
       "Meniscus injuries",
@@ -82,7 +82,7 @@ export const WEBSITE_SERVICES: readonly WebsiteServiceOption[] = [
   {
     slug: "post-surgical-rehabilitation",
     title: "Post-Surgical Rehabilitation",
-    defaultPricePaise: 120_000,
+    defaultPricePaise: 50_000,
     conditions: [
       "Post Total Knee Replacement (TKR) and Partial Knee Replacement (PKR) Rehabilitation",
       "Post Total Hip Replacement (THR) Rehabilitation",
@@ -95,7 +95,7 @@ export const WEBSITE_SERVICES: readonly WebsiteServiceOption[] = [
   {
     slug: "home-visit-physiotherapy",
     title: "Home Visit Physiotherapy",
-    defaultPricePaise: 120_000,
+    defaultPricePaise: 50_000,
     conditions: [
       "Geriatric physiotherapy and elderly rehabilitation",
       "Limited functional mobility",
@@ -109,7 +109,7 @@ export const WEBSITE_SERVICES: readonly WebsiteServiceOption[] = [
   {
     slug: "neurological-rehabilitation",
     title: "Neurological Rehabilitation",
-    defaultPricePaise: 120_000,
+    defaultPricePaise: 50_000,
     conditions: [
       "Stroke-related mobility limitations",
       "Parkinson's disease-related movement difficulties",
@@ -122,7 +122,7 @@ export const WEBSITE_SERVICES: readonly WebsiteServiceOption[] = [
   {
     slug: "meniscus-injury-rehabilitation",
     title: "Meniscus Injury Rehabilitation",
-    defaultPricePaise: 120_000,
+    defaultPricePaise: 50_000,
     conditions: [
       "Meniscus tears",
       "Recovery after meniscus repair or arthroscopy",
@@ -132,7 +132,7 @@ export const WEBSITE_SERVICES: readonly WebsiteServiceOption[] = [
   {
     slug: "knee-replacement-rehabilitation",
     title: "Knee Replacement Rehabilitation",
-    defaultPricePaise: 120_000,
+    defaultPricePaise: 50_000,
     conditions: [
       "Total Knee Replacement (TKR)",
       "Partial Knee Replacement (PKR)",
@@ -142,7 +142,7 @@ export const WEBSITE_SERVICES: readonly WebsiteServiceOption[] = [
   {
     slug: "joint-pain-management",
     title: "Joint Pain Management",
-    defaultPricePaise: 120_000,
+    defaultPricePaise: 50_000,
     conditions: [
       "Knee, hip and other joint pain",
       "Arthritis-related pain and stiffness",

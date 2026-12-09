@@ -20,6 +20,7 @@ export default function ServicesPage() {
     <>
       <PageHeader
         eyebrow="Our Services"
+        eyebrowClassName="eyebrow-services"
         title="Customized rehabilitation shaped around you"
         lead="Every rehabilitation program at Namma Physiotherapy Centre begins with an individualized clinical assessment, followed by a customized treatment protocol designed for your condition, functional mobility and recovery goals."
       />

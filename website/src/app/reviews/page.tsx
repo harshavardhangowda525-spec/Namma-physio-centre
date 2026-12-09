@@ -38,9 +38,9 @@ export default async function ReviewsPage() {
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" aria-hidden />
             <span>
               {data.summarySource === "gbp-live"
-                ? `Synchronized directly from our verified Google Business Profile (${data.reviews.length} published review texts synced out of ${data.total} total ratings). `
+                ? `Synchronized directly from our verified Google Business Profile (showing ${data.reviews.length} written reviews rated 3 stars and above, out of ${data.total} total ratings). `
                 : hasReviews
-                  ? `Showing ${data.reviews.length} authentic Google reviews retrieved via Google's official API${data.importedCount ? " and authorised clinic sync" : ""} (Google Places API provides a limited selection of up to 5 reviews unless Business Profile OAuth is authorized). `
+                  ? `Showing ${data.reviews.length} authentic Google reviews (rated 3 stars and above) retrieved via Google's official API${data.importedCount ? " and authorised clinic sync" : ""} (Google Places API provides a limited selection of up to 5 reviews unless Business Profile OAuth is authorized). `
                   : "Live verbatim review synchronization activates automatically once the clinic owner completes Google Business Profile OAuth or Google Places API configuration. Until then, verified review summaries are displayed below. "}
               {data.syncMeta?.last_status === "error" && (
                 <span className="font-medium text-amber-900">

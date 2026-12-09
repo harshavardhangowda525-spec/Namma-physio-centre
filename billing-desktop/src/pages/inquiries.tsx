@@ -387,6 +387,7 @@ export function AppointmentInquiriesPage() {
   }
 
   const knownTotal = useRef<number | null>(null);
+  const configuredRef = useRef(false);
 
   const loadList = useCallback(
     async (silent = false, suppressNewToast = false) => {
@@ -399,6 +400,7 @@ export function AppointmentInquiriesPage() {
         params.set("limit", "200");
         const res = await get<InquiriesResponse>(`/inquiries?${params.toString()}`);
         setData(res);
+        configuredRef.current = res.sync.configured;
         setError(null);
         if (!q.trim() && !visitType && !statusFilter) {
           if (silent && !suppressNewToast && knownTotal.current !== null && res.total > knownTotal.current) {
@@ -471,10 +473,12 @@ export function AppointmentInquiriesPage() {
     window.addEventListener("offline", onOffline);
     document.addEventListener("visibilitychange", onFocus);
 
+    // Every 30 s pull new/updated inquiries from the website (or reload local list).
+    // The online (Vercel) app has no background timer, so this keeps an open Inquiries page live on phones too.
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void loadList(true);
-      }
+      if (document.visibilityState !== "visible") return;
+      if (configuredRef.current) void runSync(false);
+      else void loadList(true);
     }, 30_000);
 
     return () => {
@@ -922,7 +926,7 @@ function ConnectWebsiteForm({ current, onDone }: { current: InquirySyncStatus; o
   return (
     <form onSubmit={submit} className="space-y-4 text-sm">
       <p className="rounded-xl bg-teal-50/80 p-3 text-xs text-teal-900">
-        Connects your billing software directly to your live clinic website (<strong>nammaphysiocentre.in</strong>) over HTTPS so website appointment requests appear here automatically and 1-click approvals send patient confirmation emails.
+        Connects your billing software directly to your live clinic website (<strong>nammaphysiocentre.in</strong>) over HTTPS so website appointment requests appear here automatically and 1-click approvals send patient confirmation emails. Your password is used once and never stored.
       </p>
 
       <Field label="Clinic website URL" hint="Use https://nammaphysiocentre.in">

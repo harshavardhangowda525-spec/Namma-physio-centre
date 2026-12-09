@@ -628,3 +628,21 @@ describe("5. Demo sandbox parity & single website-services catalogue", () => {
     resetDemoState();
   });
 });
+
+describe("Sign & stamp and WhatsApp guidance", () => {
+  it("routes stamp/signature-photo questions to the Sign & stamp guide", () => {
+    for (const q of ["How do I add my signature and stamp?", "How do I set up the clinic stamp?", "Why is there no signature on the bill?"]) {
+      const r = recognizeAssistantIntent(q);
+      expect(r.intentId).toBe("feature_guide");
+      expect(r.featureId).toBe("sign-stamp");
+    }
+  });
+  it("routes WhatsApp bill questions to the sharing guide but keeps bulk marketing unsupported", () => {
+    const r = recognizeAssistantIntent("How do I send a bill on WhatsApp?");
+    expect(r.featureId).toBe("share-bill-whatsapp");
+    expect(recognizeAssistantIntent("Send bulk WhatsApp marketing blast with Razorpay link").intentId).toBe("unsupported_feature");
+  });
+  it("keeps the existing saved-signature question on its own guide", () => {
+    expect(recognizeAssistantIntent("How do I save my electronic signature?").featureId).toBe("settings-signatures-security");
+  });
+});

@@ -276,6 +276,7 @@ export default async function HomePage() {
               <SectionHeading
                 align="left"
                 eyebrow="Our Services"
+                eyebrowClassName="eyebrow-services"
                 title="Focused rehabilitation for real recovery"
                 lead="Explore our primary physiotherapy and rehabilitation services, delivered through assessment-led, customized treatment protocols at the clinic and at home."
               />

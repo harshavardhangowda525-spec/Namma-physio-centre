@@ -49,7 +49,7 @@ export function InvoiceEditorPage() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const defaultSessionPrice = settings?.invoice.defaultSessionChargePaise ?? 120_000;
+  const defaultSessionPrice = settings?.invoice.defaultSessionChargePaise ?? 50_000;
 
   // Prefill patient from ?patient= query param
   useEffect(() => {

@@ -1,6 +1,6 @@
 # Handoff: current state & next steps
 
-_Last updated: 2026-12-09 (configured live custom domain `https://nammaphysiocentre.in`, connected website & billing software for bidirectional appointment reflection + 1-click patient confirmation emails, and overhauled billing app performance across DB queries, caching, and lazy bundle splitting). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
+_Last updated: 2026-12-09 (configured canonical apex domain `https://nammaphysiocentre.in`, connected website & billing software for bidirectional appointment reflection + 1-click patient confirmation emails, merged all Dec 5–9 production features into `main`, and overhauled billing app performance across DB queries, caching, and lazy bundle splitting). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
 
 ## Continuation prompt
 Paste this into a new session (Claude Code, Antigravity, etc.) with the GitHub repo attached:
@@ -58,17 +58,55 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Dec 9): Live domain `nammaphysiocentre.in`, bidirectional website ↔ billing appointment connection & confirmation emails, and billing speed overhaul
-- **Live Domain `https://nammaphysiocentre.in` (`website/src/content/clinic.ts`, `website/.env.example`, `billing-desktop/server/inquiry-sync.ts`):**
-  - Canonicalized production origin to **`https://nammaphysiocentre.in`** (`canonicalSiteUrl()` and `validateWebsiteUrl()` automatically normalize `www.nammaphysiocentre.in` — which redirects `307` to `/` on Hostinger CDN — and legacy `namma-physio-centre-psi.vercel.app` to `https://nammaphysiocentre.in`).
+## Latest changes (Dec 9): Live apex domain `nammaphysiocentre.in`, bidirectional website ↔ billing appointment connection & confirmation emails, and billing speed overhaul
+- **Live Apex Domain `https://nammaphysiocentre.in` (`website/src/content/clinic.ts`, `website/.env.example`, `billing-desktop/server/inquiry-sync.ts`):**
+  - Verified live HTTP routing on Hostinger CDN: `https://nammaphysiocentre.in` returns `200 OK`, whereas `https://www.nammaphysiocentre.in` returns `307 Temporary Redirect` (`Location: /`), which strips `/api/...` paths! Canonicalized production origin to **`https://nammaphysiocentre.in`** (`canonicalSiteUrl()` and `validateWebsiteUrl()` automatically normalize `www.nammaphysiocentre.in` and legacy `namma-physio-centre-psi.vercel.app` to `https://nammaphysiocentre.in`).
   - Updated all Gmail, Calendar, and Google Business Profile OAuth callback URLs and email action links to use `canonicalSiteUrl(...)`.
 - **Bidirectional Website ↔ Billing Appointment Sync & Patient Confirmation Emails (`website/src/app/api/inquiries/{pair,sync,decide}/route.ts`, `website/src/lib/appointment-workflow.ts`, `website/src/lib/notify.ts`, `billing-desktop/server/inquiry-sync.ts`, `billing-desktop/src/pages/{inquiries,appointments,dashboard}.tsx`):**
   - Enriched `SyncedInquiry` with `status`, `requested_service`, `confirmed_date`, `confirmed_time`, `proposed_date`, `proposed_time`, `clinic_message`, and `updated_at`, plus `updated_since` delta watermarks and automatic outbound webhook registration (`billing_webhook_target`) during `/api/inquiries/pair`.
   - Added `POST /api/inquiries/decide` on `website/` (authenticated via paired Bearer sync token) and `POST /api/inquiries/:reference/decide` on `billing-desktop/` (`requirePerm("appointments.write")`) so Dr. Sunil can approve/confirm or decline website appointment requests directly from **Dashboard**, **Appointments**, or **Appointment Inquiries** in `namma-physio-billing.vercel.app` (as well as from Gmail or `nammaphysiocentre.in/admin`) while keeping all email credentials strictly on `website/`.
-  - Confirmed website bookings automatically mirror onto the clinic's **Appointments** schedule (`appointments.website_reference`, Migration v7) without auto-enrolling unapproved inquiries, and send the patient a confirmation email stating their appointment is confirmed and they can visit the clinic at the confirmed date and time (supporting Gmail OAuth 2.0, zero-dependency `GMAIL_APP_PASSWORD` TLS SMTP on port 465, or Resend).
+  - Confirmed website bookings automatically mirror onto the clinic's **Appointments** schedule (`appointments.website_reference`, Migration v8) without auto-enrolling unapproved inquiries, and send the patient a confirmation email stating their appointment is confirmed and they can visit the clinic at the confirmed date and time (supporting Gmail OAuth 2.0, zero-dependency `GMAIL_APP_PASSWORD` TLS SMTP on port 465, or Resend).
 - **Billing Software Speed & Data-Fetching Overhaul (`billing-desktop/server/{db,auth,settings}.ts`, `server/routes/{reports,core,detailed-bills,inquiries,assistant,admin}.ts`, `src/{api,layout,assistant,main}.tsx`, `vercel.json`):**
-  - Collapsed the 36-sequential-query waterfall in `GET /api/dashboard` into **one single `Promise.all`**, parallelized `/patients`, `/patients/:id`, `/invoices`, `/invoices/:id`, `/reports/revenue`, `/inquiries`, and `/assistant/*`, added Migration v6 composite indexes, tuned `pg.Pool` (`max: 10, idleTimeoutMillis: 60_000, keepAlive: true`), fast-pathed `migrate()` when up to date, and added short-TTL `WeakMap` caches for session lookups (20s) and clinic settings (30s).
-  - Added session-scoped Stale-While-Revalidate `GET` caching + concurrent request deduplication in `src/api.ts` (cleared immediately on any mutation/logout), post-login background route prefetching, `React.lazy()` route code-splitting in `src/main.tsx`, and 1-year `immutable` asset caching in `billing-desktop/vercel.json`.
+  - Collapsed all `GET /api/dashboard` queries into **one single `Promise.all`**, parallelized `/patients` (`CROSS JOIN LATERAL` + concurrent count), `/patients/:id`, `/invoices`, `/invoices/:id`, `/reports/revenue`, `/inquiries`, and `/assistant/*`, added Migration v7 composite indexes, tuned `pg.Pool` (`max: 10, idleTimeoutMillis: 60_000, keepAlive: true`), fast-pathed `migrate()` when up to date, and added short-TTL `WeakMap` caches for session lookups (20s) and clinic settings (30s).
+  - Added session-scoped Stale-While-Revalidate `GET` caching + concurrent request deduplication in `src/api.ts` (cleared immediately on any mutation/logout), post-login background route prefetching, `React.lazy()` route code-splitting in `src/main.tsx` (cutting initial entry JS from >1.1 MB to ~321 KB / 95 KB gzipped), and 1-year `immutable` asset caching in `billing-desktop/vercel.json`.
+
+## Changes (Dec 8): clinic signature + stamp loaded into the live app
+- The doctor's signature (from the photo the owner supplied, cleaned, upright) and the clinic stamp are now stored in the live billing database (Neon `namma-physio-billing`, db `billing`):
+  - `saved_signatures` row id 1 for user 1 (`Dr. Sunil Kumar PT`).
+  - `settings.app_settings` = `{"clinic":{"stampDataUrl":...}}` (other settings fall back to defaults).
+  - Both were checked against the local files by md5. The images are NOT in git; copies are in the gitignored `billing-desktop/deploy/` folder.
+- `server/app.ts` → `encryptPlainSignatures()` runs at online start-up and re-saves any `plain:` signature row AES-encrypted with `NPB_SECRET_KEY` (test: `tests/encrypt-signatures.test.ts`).
+- Result: with "Sign automatically" on (default), every bill the doctor prints or sends on WhatsApp carries the signature and stamp. They can still be replaced in Menu → Sign & stamp.
+
+## Changes (Dec 8): standard session price ₹500
+- "Sign & stamp" is now its own item in the main menu (sidebar / More drawer), for doctor and admin logins.
+- Owner decision: every service, and the default detailed-bill session charge, start at **₹500** instead of ₹1,200. It can still be changed per line on each bill, and in Settings → Services / Invoices & tax.
+- Code defaults: `shared/website-services.ts`, `server/settings.ts`, the invoice editor, detailed bills and the demo. **Migration 6** (`server/db.ts`) updates live data: services still at ₹1,200 become ₹500, and the stored `defaultSessionChargePaise` goes 120000 → 50000. Prices set to anything else, and existing bills, are untouched.
+
+## Changes (Dec 8): Sign & stamp + WhatsApp bill pictures (client-approved design)
+- **Settings → Sign & stamp** (`src/sign-stamp-setup.tsx`): one photo of the signature and one of the stamp. `src/ink-cleanup.ts` does everything on the device: it removes the paper and shadows, crops, makes the ink a vivid colour, and makes a tall result landscape. A "Check it reads the right way up / Turn" prompt follows, because a sideways photo can't be told apart from an upside-down one. The signature is stored encrypted via the existing `/signatures/me`, the stamp in `settings.clinic.stampDataUrl`. New setting `invoice.autoSign` (default on).
+- **Automatic signing** (`src/auto-sign.ts`): when a user with `signatures.manage` and a saved signature prints, sends on WhatsApp, saves a picture or downloads a PDF of an invoice or detailed bill, the saved signature is applied through the existing audited `/documents/:type/:id/sign` (mode `saved`). That locks the bill, same as manual signing. Reception can't sign.
+- **WhatsApp as a picture** (`src/share-image.ts`, `pdfjs-dist` legacy build, lazy-loaded): the jsPDF bill is rendered to PNG (one per page) **with the clinic header** (`digitalCopySettings` turns letterhead mode off for digital copies). Phones get the native share sheet. Computers save the picture and open `wa.me/<patient>`.
+- Invoice and detailed-bill screens: phone bar shows **WhatsApp / Print / More** (More = Save picture, PDF, share PDF, sign by hand). Desktop shows WhatsApp, Print, Save image, PDF.
+- PDFs and print view keep the stamp/signature proportions (`addImageFit`). Rectangular stamps are no longer squashed into a square.
+- Assistant: new guides `sign-stamp` and `share-bill-whatsapp`, walkthrough `setup-sign-stamp`, and a suggestion card when the signature or stamp is missing.
+
+## Changes (Dec 8): billing app installable on phones (PWA)
+- `billing-desktop/public/`: `manifest.webmanifest` (display `standalone`: full screen from the home-screen icon, no browser bar), icons (192/512/maskable/apple-touch from `build/icon.png`) and `sw.js`. The service worker caches only the app's own files; `/api` (patient/billing data) is never cached.
+- `src/install-app.tsx`: registers the service worker (skipped in Electron), "Install app" card (Android/Chrome one-tap prompt; iPhone shows Share → Add to Home Screen steps). Appears on the login screen, at the top of pages on phones (can be hidden) and in the sidebar/More drawer. It hides itself once installed.
+- `index.html`: manifest, theme colour, `viewport-fit=cover`, Apple web-app tags. Layout uses `100dvh` plus safe-area padding (notch/home bar). The sidebar badge says "Private & secure" online instead of "127.0.0.1".
+
+## Changes (Dec 8): review filter + Hostinger update steps
+- Owner decision: the website hides **1★ and 2★** review cards. `MIN_DISPLAY_RATING = 3` and `selectDisplayReviews()` in `website/src/lib/reviews.ts` also sort newest first. The rating and total still come from Google unfiltered. The /reviews page copy says "rated 3 stars and above".
+- `website/HOSTINGER-DEPLOY.md` §0 has click-by-click steps for updating the live Hostinger site (upload the new zip → redeploy), plus the optional GitHub auto-deploy.
+
+## Changes (Dec 7): print on the clinic's pre-printed letterhead pad
+- Client prints bills on A4 pads with the clinic name/logo printed at the top and phone/email/address band at the bottom (photo shared Dec 7; pad also shows **"Dr. Sunil Kumar PT, MIAP"** and a second number **+91 78921 03708**).
+- New setting `invoice.letterhead {enabled, topMm, bottomMm}` (default **on, 45 mm / 48 mm**) in `billing-desktop/server/settings.ts`; Settings → Invoices & tax → "Clinic letterhead pad" with an **alignment test page** (`downloadLetterheadTestPdf`).
+
+## Changes (Dec 5): Hostinger package for the website
+- User moved the **public website** to Hostinger (plan with Node.js apps). Added `website/HOSTINGER-DEPLOY.md` (build settings, env vars, domain + OAuth redirect updates, optional cron) and `engines.node >=20.9` in `website/package.json`.
+- Zip is built from git (`git archive HEAD:website`), so it never contains `.env`, `node_modules` or `.next`. Rebuild with: `git archive --format=zip -o deploy/namma-physio-website-hostinger.zip HEAD:website` (the `deploy/` folder is gitignored).
 
 ## Earlier changes (Dec 4): Secure Data Assistant, interactive walkthroughs, inquiry-to-patient prefill & single website-service selector
 - **Single Website-Service Selector in Invoice Editor (`billing-desktop/src/pages/invoice-editor.tsx`, `src/demo-backend.ts`):**

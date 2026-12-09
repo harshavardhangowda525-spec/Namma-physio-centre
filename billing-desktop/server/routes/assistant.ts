@@ -270,6 +270,24 @@ export function assistantRoutes(ctx: Ctx) {
       }
     }
 
+    if (can(role, "signatures.manage")) {
+      const settings = await getSettings(db);
+      const savedSig = await db.prepare("SELECT 1 FROM saved_signatures WHERE user_id = ?").get(req.user!.id);
+      const missing = [!savedSig && "your signature", can(role, "settings.write") && !settings.clinic.stampDataUrl && "the clinic stamp"].filter(Boolean);
+      if (missing.length) {
+        items.push({
+          id: "setup-sign-stamp",
+          title: "Set up Sign & stamp",
+          detail: `Take one photo of ${missing.join(" and ")}. After that, bills you print or send on WhatsApp are signed and stamped automatically.`,
+          badge: "2 photos",
+          tone: "amber",
+          actionLabel: "Set up now",
+          route: "/settings?tab=sign",
+          query: "How do I set up my sign and stamp?",
+        });
+      }
+    }
+
     res.json({
       suggestions: items,
       prompts: roleSuggestedPrompts(role),

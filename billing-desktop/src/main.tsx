@@ -8,6 +8,9 @@ import { Layout } from "./layout";
 import { ChangePasswordPage, LoginPage, SetupPage } from "./pages/login";
 import { DashboardPage } from "./pages/dashboard";
 import { ToastProvider } from "./ui";
+import { setupInstallableApp } from "./install-app";
+
+setupInstallableApp();
 
 const PatientsPage = lazy(() => import("./pages/patients").then((m) => ({ default: m.PatientsPage })));
 const PatientDetailPage = lazy(() => import("./pages/patients").then((m) => ({ default: m.PatientDetailPage })));
@@ -28,7 +31,7 @@ function RouteFallback() {
 
 function Gate() {
   const { ready, user, needsSetup } = useAuth();
-  if (!ready) return <div className="grid min-h-screen place-items-center text-muted">Loading…</div>;
+  if (!ready) return <div className="grid min-h-dvh place-items-center text-muted">Loading…</div>;
   if (needsSetup) return <SetupPage />;
   if (!user) return (
     <AssistantProvider>

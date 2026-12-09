@@ -78,10 +78,17 @@ export function coreRoutes(ctx: Ctx) {
     const [rows, countRow] = await Promise.all([
       ctx.db
         .prepare(
-          `SELECT p.*, COALESCE(SUM(CASE WHEN i.status IN ('unpaid', 'partial') THEN i.total - i.paid ELSE 0 END), 0) AS outstanding,
-                  MAX(CASE WHEN i.status != 'void' THEN i.invoice_date END) AS last_invoice
-           FROM patients p LEFT JOIN invoices i ON i.patient_id = p.id ${where}
-           GROUP BY p.id ORDER BY p.updated_at DESC LIMIT @limit OFFSET @offset`,
+          `SELECT page.*, totals.outstanding, totals.last_invoice
+           FROM (
+             SELECT p.* FROM patients p ${where}
+             ORDER BY p.updated_at DESC, p.id DESC LIMIT @limit OFFSET @offset
+           ) page
+           CROSS JOIN LATERAL (
+             SELECT COALESCE(SUM(i.total - i.paid) FILTER (WHERE i.status IN ('unpaid', 'partial')), 0) AS outstanding,
+                    MAX(i.invoice_date) FILTER (WHERE i.status != 'void') AS last_invoice
+             FROM invoices i WHERE i.patient_id = page.id
+           ) totals
+           ORDER BY page.updated_at DESC, page.id DESC`,
         )
         .all({ like, digitLike, limit, offset }) as Promise<Record<string, unknown>[]>,
       ctx.db.prepare(`SELECT COUNT(*) c FROM patients p ${where}`).get(q ? { like, digitLike } : {}) as Promise<{ c: number }>,

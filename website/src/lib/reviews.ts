@@ -28,6 +28,24 @@ function refreshReviewPages() {
 const GBP_SCOPE = "https://www.googleapis.com/auth/business.manage";
 const SYNC_INTERVAL_MS = 8 * 60 * 60 * 1000; // 8 hours (within 6–12h target)
 
+/**
+ * Lowest star rating shown as a review card on the website (owner decision, Dec 8 2026:
+ * hide 1★ and 2★ reviews). The overall rating and total count still come straight from
+ * Google and include every review; low-rated reviews remain visible on Google itself.
+ */
+export const MIN_DISPLAY_RATING = 3;
+
+/** Keep reviews at or above MIN_DISPLAY_RATING, newest first. */
+export function selectDisplayReviews(reviews: Review[]): Review[] {
+  const time = (r: Review) => {
+    const t = r.date ? Date.parse(r.date) : NaN;
+    return Number.isNaN(t) ? -Infinity : t;
+  };
+  return reviews
+    .filter((r) => Number.isFinite(r.rating) && r.rating >= MIN_DISPLAY_RATING)
+    .sort((a, b) => time(b) - time(a));
+}
+
 export type ReviewsPayload = {
   rating: number;
   total: number;
@@ -378,7 +396,7 @@ export async function getReviews(): Promise<ReviewsPayload> {
     rating,
     total,
     mapsUrl: livePlaces?.mapsUrl ?? clinic.google.mapsUrl,
-    reviews: merged,
+    reviews: selectDisplayReviews(merged),
     summarySource: gbpLive ? "gbp-live" : livePlaces ? "places-live" : "snapshot",
     apiReviewCount: livePlaces?.reviews.length ?? 0,
     importedCount: stored.length,

@@ -4,10 +4,11 @@ import type { SessionUser } from "../../shared/types";
 import { IS_DEMO, post } from "../api";
 import { useAuth } from "../auth";
 import { Button, ErrorNote, Field, Logo } from "../ui";
+import { InstallAppCard } from "../install-app";
 
 function Shell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   return (
-    <div className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
+    <div className="grid min-h-dvh pt-[env(safe-area-inset-top)] lg:grid-cols-[1.1fr_1fr]">
       <div className="relative hidden overflow-hidden bg-navy-950 p-12 text-white lg:flex lg:flex-col">
         <div className="absolute inset-0 opacity-80" style={{ background: "radial-gradient(60% 50% at 20% 10%, rgb(22 151 141 / .35), transparent 70%), radial-gradient(50% 50% at 90% 90%, rgb(92 200 224 / .2), transparent 70%)" }} />
         <div className="relative"><Logo light /></div>
@@ -23,6 +24,7 @@ function Shell({ title, subtitle, children }: { title: string; subtitle: string;
           <h1 className="font-display text-3xl">{title}</h1>
           <p className="mt-2 text-sm text-muted">{subtitle}</p>
           <div className="mt-8">{children}</div>
+          <div className="mt-6"><InstallAppCard /></div>
         </div>
       </div>
     </div>

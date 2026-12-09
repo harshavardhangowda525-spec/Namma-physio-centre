@@ -315,3 +315,14 @@ describe("inline invoice patient registration, website services & outstanding re
     expect(typeof outRep.buckets["0-30"]).toBe("number");
   });
 });
+
+describe("standard session price (₹500)", () => {
+  it("catalogue services and the default session charge start at ₹500", async () => {
+    const svc = await admin("GET", "/services");
+    const list = (Array.isArray(svc.body) ? svc.body : svc.body?.services ?? svc.body?.items ?? []) as { name: string; default_price: number }[];
+    const seeded = list.find((s) => s.name === "Knee Injury Rehabilitation");
+    expect(seeded?.default_price).toBe(50000);
+    const st = await admin("GET", "/settings");
+    expect(st.body.invoice.defaultSessionChargePaise).toBe(50000);
+  });
+});

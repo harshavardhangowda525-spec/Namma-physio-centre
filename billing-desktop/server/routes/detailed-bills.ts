@@ -434,7 +434,7 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
       )
       .all(patientId, from, to)) as Record<string, unknown>[];
 
-    const defaultCharge = (await getSettings(ctx.db)).invoice.defaultSessionChargePaise ?? 120_000;
+    const defaultCharge = (await getSettings(ctx.db)).invoice.defaultSessionChargePaise ?? 50_000;
     res.json({
       sessions: rows.map((a) => ({
         sourceAppointmentId: Number(a.id),
@@ -529,7 +529,7 @@ export function detailedBillAndSignatureRoutes(ctx: Ctx) {
     treatmentEndDate: dateStr,
     billNo: z.string().trim().max(40).optional(),
     billDate: dateStr,
-    defaultCharge: z.number().int().min(0).max(100_000_000).default(120_000),
+    defaultCharge: z.number().int().min(0).max(100_000_000).default(50_000),
     status: z.enum(["draft", "ready_for_signature"]).optional().default("draft"),
     notes: optStr(1000),
     sessions: z.array(sessionItemSchema).min(1, "Add at least one treatment session").max(400),

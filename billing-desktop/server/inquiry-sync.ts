@@ -807,10 +807,13 @@ export function startInquirySync(
   rt.pollerActive = true;
   const intervalMs = opts.intervalMs ?? 15_000;
   const tick = async () => {
-    if (!(await getSyncToken(ctx))) return;
-    void syncInquiriesNow(ctx).then((r) => {
+    try {
+      if (!(await getSyncToken(ctx))) return;
+      const r = await syncInquiriesNow(ctx);
       if (r.added > 0 && opts.log) opts.log(`[inquiries] synchronized ${r.added} new website inquiry(s)`);
-    });
+    } catch {
+      // Database closed during shutdown or transient failure — next tick retries.
+    }
   };
   const initial = setTimeout(tick, 600);
   initial.unref?.();
