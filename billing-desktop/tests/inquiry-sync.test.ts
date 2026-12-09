@@ -233,7 +233,7 @@ describe("website appointment inquiry synchronization", () => {
       websiteUrl: webUrl,
       password: "wrong-password",
     });
-    expect(wrongPw.status).toBe(401);
+    expect(wrongPw.status).toBe(400);
   });
 
   it("pairs with the website, encrypts the sync token at rest, and syncs existing inquiries with all fields", async () => {

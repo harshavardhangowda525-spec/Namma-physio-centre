@@ -643,7 +643,7 @@ export async function connectWebsiteSync(
       throw new HttpError(502, "Could not reach the website. Check your internet connection and URL.");
     }
     if (checkRes.status === 401 || checkRes.status === 403) {
-      throw new HttpError(401, "The website rejected this sync token.");
+      throw new HttpError(400, "The website rejected this sync token. Use the Pair with admin password option and type the website /admin password.");
     }
     if (!checkRes.ok) {
       const errBody = (await checkRes.json().catch(() => null)) as { error?: string } | null;
@@ -667,7 +667,7 @@ export async function connectWebsiteSync(
     }
     const body = (await pairRes.json().catch(() => null)) as { token?: string; error?: string } | null;
     if (!pairRes.ok || !body?.token) {
-      throw new HttpError(pairRes.status === 401 ? 401 : 400, body?.error ?? "Could not pair with the website");
+      throw new HttpError(400, pairRes.status === 401 ? "Wrong website admin password. Type the password you use to log in at your website /admin page (not a long code)." : body?.error ?? "Could not pair with the website");
     }
     syncToken = body.token;
   } else {

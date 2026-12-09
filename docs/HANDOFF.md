@@ -58,6 +58,11 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
+## Latest fix (Dec 9): wrong password in "Connect website" no longer logs you out
+- Bug: if the website rejected the admin password / sync token, billing answered HTTP 401, and the app treats any 401 as "session expired" → user was thrown to the sign-in page.
+- Fix: `server/inquiry-sync.ts` now returns 400 with a clear message ("Wrong website admin password…"); test updated.
+- Reminder: the Connect box needs the website **/admin password**, NOT the `ADMIN_PASSWORD_HASH` string (that only goes into Hostinger/Vercel settings). /admin password was reset on Dec 9; the Hostinger `ADMIN_PASSWORD_HASH` must be updated by the owner for the new password to work on www.nammaphysiocentre.in.
+
 ## Latest changes (Dec 9): Live apex domain `nammaphysiocentre.in`, bidirectional website ↔ billing appointment connection & confirmation emails, and billing speed overhaul
 - **Live Apex Domain `https://nammaphysiocentre.in` (`website/src/content/clinic.ts`, `website/.env.example`, `billing-desktop/server/inquiry-sync.ts`):**
   - Verified live HTTP routing on Hostinger CDN: `https://nammaphysiocentre.in` returns `200 OK`, whereas `https://www.nammaphysiocentre.in` returns `307 Temporary Redirect` (`Location: /`), which strips `/api/...` paths! Canonicalized production origin to **`https://nammaphysiocentre.in`** (`canonicalSiteUrl()` and `validateWebsiteUrl()` automatically normalize `www.nammaphysiocentre.in` and legacy `namma-physio-centre-psi.vercel.app` to `https://nammaphysiocentre.in`).
