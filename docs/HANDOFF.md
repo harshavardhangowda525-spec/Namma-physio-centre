@@ -62,7 +62,13 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Dec 9): website → billing inquiries ("Connect website")
+## Latest changes (Dec 9): clinic domain www.nammaphysiocentre.in
+- Owner confirmed the live website domain: **https://www.nammaphysiocentre.in** ("centre" spelling, with www), hosted on Hostinger.
+- Billing: Connect website now pre-fills this address (`DEFAULT_WEBSITE_URL` in `server/inquiry-sync.ts`, hint + placeholder in `src/pages/inquiries.tsx`). No `NPB_WEBSITE_URL` override is set on Vercel.
+- Website: `siteUrl` in `website/src/content/clinic.ts` already defaults to this domain (sitemap, robots, canonical links).
+- Not verified from the cloud session (its network can't reach the domain).
+
+## Changes (Dec 9): website → billing inquiries ("Connect website")
 - Already built: Billing → **Inquiries** → **Connect website** asks for the website link + the website **/admin password**. The billing app calls the website's `/api/inquiries/pair`, gets its own sync key (password not stored), then pulls requests from `/api/inquiries/sync`.
 - Fixed: on the online (Vercel) app there is no background timer, so an open Inquiries page only re-read local data. It now also pulls from the website about every 30 s (plus on open, on focus, on reconnect, "Sync now", and the daily cron).
 - Connect box text no longer talks about "this PC".

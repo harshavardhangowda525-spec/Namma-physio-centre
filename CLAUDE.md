@@ -1,7 +1,7 @@
 # Namma Physio Centre: working rules for AI coding sessions
 
 Two separate products, no shared code:
-- `website/`: public Next.js site, deployed to Vercel (project `namma-physio-centre`, team "infinity web and apps"), live at https://namma-physio-centre-psi.vercel.app. Booking data in Neon project `namma-physio-website`.
+- `website/`: public Next.js site, deployed to Vercel (project `namma-physio-centre`, team "infinity web and apps"), live at https://www.nammaphysiocentre.in (Hostinger, own domain) and https://namma-physio-centre-psi.vercel.app (Vercel). Booking data in Neon project `namma-physio-website`.
 - `billing-desktop/`: private billing app. Since Nov 30, 2026 (owner-approved) it runs **online** for phone use: Vercel project `namma-physio-billing` (root `billing-desktop/`, function `api/index.ts`, static `dist/`) + Neon project `namma-physio-billing` (Singapore; Mumbai not offered). Login + one-time setup code, AES-encrypted signatures, daily backup snapshots. Locally/tests it uses PGlite (in-process Postgres). The GitHub Pages demo (`gh-pages`) is a separate fictional sandbox; never put real data there.
 
 Active branch: `claude/laughing-turing-saug5v` (Vercel's production branch is `main`; production deploys so far were made from this branch).

@@ -599,13 +599,13 @@ function ConnectWebsiteForm({ current, onDone }: { current: InquirySyncStatus; o
         Paste your clinic website link and the website admin password, then tap Connect. New booking requests from the website then appear here automatically. The password is used once and never stored; the connection key is kept encrypted.
       </p>
 
-      <Field label="Clinic website URL" hint="Must use HTTPS (for example, https://namma-physio-centre-psi.vercel.app)">
+      <Field label="Clinic website URL" hint="Your website address, starting with https:// (for example, https://www.nammaphysiocentre.in)">
         <input
           className="input"
           value={websiteUrl}
           onChange={(e) => setWebsiteUrl(e.target.value)}
           required
-          placeholder="https://namma-physio-centre-psi.vercel.app"
+          placeholder="https://www.nammaphysiocentre.in"
         />
       </Field>
 

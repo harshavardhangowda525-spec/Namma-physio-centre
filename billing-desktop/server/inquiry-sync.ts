@@ -7,7 +7,7 @@ import { nowIso, type DB } from "./db";
 import { HttpError } from "./routes/core";
 import { getKV, getSettings, setKV } from "./settings";
 
-export const DEFAULT_WEBSITE_URL = "https://namma-physio-centre-psi.vercel.app";
+export const DEFAULT_WEBSITE_URL = "https://www.nammaphysiocentre.in";
 
 const KV_URL = "inquiry_sync_url";
 const KV_TOKEN = "inquiry_sync_token";
@@ -57,7 +57,7 @@ export function validateWebsiteUrl(raw: string): string {
   try {
     parsed = new URL(raw.trim());
   } catch {
-    throw new HttpError(400, "Enter a valid website URL (for example, https://namma-physio-centre-psi.vercel.app)");
+    throw new HttpError(400, "Enter a valid website URL (for example, https://www.nammaphysiocentre.in)");
   }
   const isLoopback = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
