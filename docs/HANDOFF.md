@@ -1,5 +1,6 @@
 # Handoff: current state & next steps
 
+**Hostinger image fix (Dec 9):** Next.js now serves the bundled images directly. Home Visit and Neurological Rehabilitation failed through the optimizer despite working source files. Verify all 11 service images after deployment. No billing or database changes.
 _Last updated: 2026-12-09 (configured canonical apex domain `https://nammaphysiocentre.in`, connected website & billing software for bidirectional appointment reflection + 1-click patient confirmation emails, merged all Dec 5–9 production features into `main`, and overhauled billing app performance across DB queries, caching, and lazy bundle splitting). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
 
 ## Continuation prompt
