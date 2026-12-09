@@ -22,16 +22,22 @@ export async function GET(req: Request) {
     const url = new URL(req.url);
     const afterRaw = Number(url.searchParams.get("after_id") ?? "0");
     const limitRaw = Number(url.searchParams.get("limit") ?? "200");
+    const updatedSince = url.searchParams.get("updated_since");
     const afterId = Number.isFinite(afterRaw) && afterRaw > 0 ? Math.floor(afterRaw) : 0;
     const limit = Number.isFinite(limitRaw) ? Math.min(500, Math.max(1, Math.floor(limitRaw))) : 200;
 
-    const inquiries = await listInquiriesForSync(afterId, limit);
+    const inquiries = await listInquiriesForSync(afterId, limit, updatedSince);
     const maxId = inquiries.reduce((acc, item) => Math.max(acc, item.id), afterId);
+    const maxUpdatedAt = inquiries.reduce<string | null>(
+      (acc, item) => (!acc || item.updated_at > acc ? item.updated_at : acc),
+      updatedSince ?? null,
+    );
 
     return NextResponse.json(
       {
         inquiries,
         nextCursor: maxId,
+        maxUpdatedAt,
         hasMore: inquiries.length >= limit,
         serverTime: new Date().toISOString(),
       },

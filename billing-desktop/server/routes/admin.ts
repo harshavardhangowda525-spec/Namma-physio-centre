@@ -2,7 +2,7 @@ import express, { Router, type Response } from "express";
 import crypto from "node:crypto";
 import { z } from "zod";
 import {
-  SESSION_COOKIE, attemptLogin, audit, createSession, destroySession, destroyUserSessions, hashPassword, passwordProblem,
+  SESSION_COOKIE, attemptLogin, audit, clearSessionCache, createSession, destroySession, destroyUserSessions, hashPassword, passwordProblem,
   requireAuth, requirePerm, verifyPassword,
 } from "../auth";
 import { BackupError, SNAPSHOT_KEEP, createSnapshot, exportAll, listSnapshots, restoreFromDoc, snapshotDoc } from "../backup";
@@ -39,11 +39,24 @@ function checkPassword(pw: string) {
 
 export function authRoutes(ctx: Ctx) {
   const r = Router();
-  const userCount = async () => ((await ctx.db.prepare("SELECT COUNT(*) c FROM users").get()) as { c: number }).c;
+  let knownHasUsers = false;
+  const userCount = async () => {
+    const c = ((await ctx.db.prepare("SELECT COUNT(*) c FROM users").get()) as { c: number }).c;
+    if (c > 0) knownHasUsers = true;
+    return c;
+  };
 
   r.get("/auth/status", async (req, res) => {
-    const needsSetup = (await userCount()) === 0;
-    res.json({ needsSetup, setupCodeRequired: needsSetup && (isOnline() || !!process.env.NPB_SETUP_CODE), user: req.user ?? null, clinicName: (await getSettings(ctx.db)).clinic.name });
+    const [needsSetup, settings] = await Promise.all([
+      req.user || knownHasUsers ? Promise.resolve(false) : userCount().then((c) => c === 0),
+      getSettings(ctx.db),
+    ]);
+    res.json({
+      needsSetup,
+      setupCodeRequired: needsSetup && (isOnline() || !!process.env.NPB_SETUP_CODE),
+      user: req.user ?? null,
+      clinicName: settings.clinic.name,
+    });
   });
 
   /** First-run: create the clinic admin account. Only works while no users exist. */
@@ -85,6 +98,7 @@ export function authRoutes(ctx: Ctx) {
     checkPassword(d.newPassword);
     if (d.newPassword === d.currentPassword) throw new HttpError(400, "Choose a different password");
     (await ctx.db.prepare("UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?").run(await hashPassword(d.newPassword), req.user!.id));
+    clearSessionCache(ctx.db, req.user!.id);
     (await destroyUserSessions(ctx.db, req.user!.id, req.sessionToken));
     (await audit(ctx.db, req.user!, "auth.change_password", "user", req.user!.id));
     res.json({ ok: true });
@@ -143,6 +157,7 @@ export function adminRoutes(ctx: Ctx) {
       checkPassword(d.resetPassword);
       (await ctx.db.prepare("UPDATE users SET password_hash = ?, must_change_password = 1, failed_attempts = 0, locked_until = NULL WHERE id = ?").run(await hashPassword(d.resetPassword), uid));
     }
+    clearSessionCache(ctx.db, uid);
     if (!d.active || d.resetPassword) (await destroyUserSessions(ctx.db, uid));
     (await audit(ctx.db, req.user!, "user.update", "user", uid, { role: d.role, active: d.active, passwordReset: !!d.resetPassword }));
     res.json({ ok: true });
@@ -163,11 +178,16 @@ export function adminRoutes(ctx: Ctx) {
   r.use("/backups", requirePerm("backups.manage"));
 
   r.get("/backups/status", async (_req, res) => {
+    const [lastBackupAt, lastError, snapshots] = await Promise.all([
+      getKV(ctx.db, "last_backup_at"),
+      getKV(ctx.db, "last_backup_error"),
+      listSnapshots(ctx.db),
+    ]);
     res.json({
-      lastBackupAt: await getKV(ctx.db, "last_backup_at"),
-      lastError: await getKV(ctx.db, "last_backup_error"),
+      lastBackupAt,
+      lastError,
       keep: SNAPSHOT_KEEP,
-      snapshots: await listSnapshots(ctx.db),
+      snapshots,
     });
   });
 

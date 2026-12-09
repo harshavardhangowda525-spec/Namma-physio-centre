@@ -3,6 +3,7 @@ import { can } from "../../shared/types";
 import { requirePerm } from "../auth";
 import type { Ctx } from "../context";
 import { today } from "../db";
+import { listLocalInquiries, maybeSyncInquiriesThrottled } from "../inquiry-sync";
 
 const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
@@ -20,56 +21,145 @@ export function reportRoutes(ctx: Ctx) {
     const t = today();
     const monthStart = t.slice(0, 8) + "01";
     const financial = can(req.user!.role, "dashboard.financial");
+    const canReadInquiries = can(req.user!.role, "inquiries.read");
+    if (canReadInquiries) {
+      await maybeSyncInquiriesThrottled(ctx, 20_000);
+    }
     const one = async <T>(sql: string, ...p: unknown[]) => (await db.prepare(sql).get(...p)) as T;
 
-    const base = {
-      totalPatients: (await one<{ c: number }>("SELECT COUNT(*) c FROM patients WHERE anonymised_at IS NULL")).c,
-      upcomingAppointments: (await db
+    if (!financial) {
+      const [totPat, upcomingAppointments, recentInvoices, todayAppt, pendingInq] = await Promise.all([
+        one<{ c: number }>("SELECT COUNT(*) c FROM patients WHERE anonymised_at IS NULL"),
+        db
+          .prepare(
+            `SELECT a.id, a.date, a.time, a.visit_type, a.status, a.physiotherapist, a.website_reference, p.name AS patient_name, p.id AS patient_id
+             FROM appointments a JOIN patients p ON p.id = a.patient_id
+             WHERE a.date >= ? AND a.status IN ('requested','confirmed') ORDER BY a.date, a.time LIMIT 8`,
+          )
+          .all(t),
+        db
+          .prepare(
+            `SELECT i.id, i.invoice_no, i.invoice_date, i.total, i.paid, i.status, p.name AS patient_name
+             FROM invoices i JOIN patients p ON p.id = i.patient_id ORDER BY i.id DESC LIMIT 8`,
+          )
+          .all(),
+        one<{ c: number }>("SELECT COUNT(*) c FROM appointments WHERE date = ? AND status IN ('requested','confirmed','completed')", t),
+        canReadInquiries ? listLocalInquiries(db, { status: "pending", limit: 5 }) : Promise.resolve({ items: [], total: 0 }),
+      ]);
+      return void res.json({
+        financial: false,
+        totalPatients: totPat.c,
+        upcomingAppointments,
+        recentInvoices,
+        todayAppointments: todayAppt.c,
+        pendingWebsiteInquiries: pendingInq.items,
+        pendingWebsiteCount: pendingInq.total,
+      });
+    }
+
+    const [y, m] = t.split("-").map(Number);
+    const monthKeys: string[] = [];
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(Date.UTC(y, m - 1 - i, 1));
+      monthKeys.push(d.toISOString().slice(0, 7));
+    }
+    const trendStart = `${monthKeys[0]}-01`;
+    const trendEnd = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+
+    const [
+      totPat,
+      upcomingAppointments,
+      recentInvoices,
+      todayAppt,
+      payAgg,
+      invAgg,
+      collectedByMonth,
+      billedByMonth,
+      recentPayments,
+      methods,
+      pendingInq,
+    ] = await Promise.all([
+      one<{ c: number }>("SELECT COUNT(*) c FROM patients WHERE anonymised_at IS NULL"),
+      db
         .prepare(
-          `SELECT a.id, a.date, a.time, a.visit_type, a.status, a.physiotherapist, p.name AS patient_name, p.id AS patient_id
+          `SELECT a.id, a.date, a.time, a.visit_type, a.status, a.physiotherapist, a.website_reference, p.name AS patient_name, p.id AS patient_id
            FROM appointments a JOIN patients p ON p.id = a.patient_id
            WHERE a.date >= ? AND a.status IN ('requested','confirmed') ORDER BY a.date, a.time LIMIT 8`,
         )
-        .all(t)),
-      recentInvoices: (await db
+        .all(t),
+      db
         .prepare(
           `SELECT i.id, i.invoice_no, i.invoice_date, i.total, i.paid, i.status, p.name AS patient_name
            FROM invoices i JOIN patients p ON p.id = i.patient_id ORDER BY i.id DESC LIMIT 8`,
         )
-        .all()),
-      todayAppointments: (await one<{ c: number }>("SELECT COUNT(*) c FROM appointments WHERE date = ? AND status IN ('requested','confirmed','completed')", t)).c,
-    };
-    if (!financial) return void res.json({ financial: false, ...base });
-
-    const collected = async (from: string, to: string) => (await one<{ s: number }>("SELECT COALESCE(SUM(amount),0) s FROM payments WHERE paid_on BETWEEN ? AND ?", from, to)).s;
-    const billed = async (from: string, to: string) => (await one<{ s: number }>("SELECT COALESCE(SUM(total),0) s FROM invoices WHERE status != 'void' AND invoice_date BETWEEN ? AND ?", from, to)).s;
-
-    // Last 12 months trend
-    const [y, m] = t.split("-").map(Number);
-    const months: { month: string; collected: number; billed: number }[] = [];
-    for (let i = 11; i >= 0; i--) {
-      const d = new Date(Date.UTC(y, m - 1 - i, 1));
-      const key = d.toISOString().slice(0, 7);
-      const end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
-      months.push({ month: key, collected: (await collected(`${key}-01`, end)), billed: (await billed(`${key}-01`, end)) });
-    }
-
-    res.json({
-      financial: true,
-      ...base,
-      todayCollected: (await collected(t, t)),
-      todayBilled: (await billed(t, t)),
-      monthCollected: (await collected(monthStart, t)),
-      monthBilled: (await billed(monthStart, t)),
-      outstanding: (await one<{ s: number; c: number }>("SELECT COALESCE(SUM(total - paid),0) s, COUNT(*) c FROM invoices WHERE status IN ('unpaid','partial')")),
-      recentPayments: (await db
+        .all(),
+      one<{ c: number }>("SELECT COUNT(*) c FROM appointments WHERE date = ? AND status IN ('requested','confirmed','completed')", t),
+      one<{ today_c: number; month_c: number }>(
+        `SELECT COALESCE(SUM(CASE WHEN paid_on = ? THEN amount ELSE 0 END), 0) AS today_c,
+                COALESCE(SUM(amount), 0) AS month_c
+         FROM payments WHERE paid_on BETWEEN ? AND ?`,
+        t,
+        monthStart,
+        t,
+      ),
+      one<{ today_b: number; month_b: number; out_s: number; out_c: number }>(
+        `SELECT COALESCE(SUM(CASE WHEN status != 'void' AND invoice_date = ? THEN total ELSE 0 END), 0) AS today_b,
+                COALESCE(SUM(CASE WHEN status != 'void' AND invoice_date BETWEEN ? AND ? THEN total ELSE 0 END), 0) AS month_b,
+                COALESCE(SUM(CASE WHEN status IN ('unpaid','partial') THEN total - paid ELSE 0 END), 0) AS out_s,
+                COUNT(CASE WHEN status IN ('unpaid','partial') THEN 1 END) AS out_c
+         FROM invoices`,
+        t,
+        monthStart,
+        t,
+      ),
+      db
+        .prepare(
+          "SELECT substring(paid_on, 1, 7) AS m, COALESCE(SUM(amount), 0) AS s FROM payments WHERE paid_on BETWEEN ? AND ? GROUP BY m",
+        )
+        .all(trendStart, trendEnd) as Promise<{ m: string; s: number }[]>,
+      db
+        .prepare(
+          "SELECT substring(invoice_date, 1, 7) AS m, COALESCE(SUM(total), 0) AS s FROM invoices WHERE status != 'void' AND invoice_date BETWEEN ? AND ? GROUP BY m",
+        )
+        .all(trendStart, trendEnd) as Promise<{ m: string; s: number }[]>,
+      db
         .prepare(
           `SELECT pay.id, pay.receipt_no, pay.amount, pay.method, pay.paid_on, p.name AS patient_name, i.id AS invoice_id
            FROM payments pay JOIN invoices i ON i.id = pay.invoice_id JOIN patients p ON p.id = i.patient_id ORDER BY pay.id DESC LIMIT 8`,
         )
-        .all()),
+        .all(),
+      db
+        .prepare(
+          "SELECT method, COALESCE(SUM(amount),0) total, COUNT(*) count FROM payments WHERE paid_on BETWEEN ? AND ? GROUP BY method ORDER BY total DESC",
+        )
+        .all(monthStart, t),
+      canReadInquiries ? listLocalInquiries(db, { status: "pending", limit: 5 }) : Promise.resolve({ items: [], total: 0 }),
+    ]);
+
+    const cMap = new Map(collectedByMonth.map((r) => [r.m, Number(r.s ?? 0)]));
+    const bMap = new Map(billedByMonth.map((r) => [r.m, Number(r.s ?? 0)]));
+    const months = monthKeys.map((key) => ({
+      month: key,
+      collected: cMap.get(key) ?? 0,
+      billed: bMap.get(key) ?? 0,
+    }));
+
+    res.json({
+      financial: true,
+      totalPatients: totPat.c,
+      upcomingAppointments,
+      recentInvoices,
+      todayAppointments: todayAppt.c,
+      todayCollected: Number(payAgg.today_c ?? 0),
+      todayBilled: Number(invAgg.today_b ?? 0),
+      monthCollected: Number(payAgg.month_c ?? 0),
+      monthBilled: Number(invAgg.month_b ?? 0),
+      outstanding: { s: Number(invAgg.out_s ?? 0), c: Number(invAgg.out_c ?? 0) },
+      recentPayments,
       trend: months,
-      methods: (await db.prepare("SELECT method, COALESCE(SUM(amount),0) total, COUNT(*) count FROM payments WHERE paid_on BETWEEN ? AND ? GROUP BY method ORDER BY total DESC").all(monthStart, t)),
+      methods,
+      pendingWebsiteInquiries: pendingInq.items,
+      pendingWebsiteCount: pendingInq.total,
     });
   });
 
@@ -87,15 +177,17 @@ export function reportRoutes(ctx: Ctx) {
     const group = req.query.group === "month" ? "month" : req.query.group === "week" ? "week" : "day";
     // Postgres to_char formats (ISO weeks for weekly grouping)
     const fmt = group === "month" ? "YYYY-MM" : group === "week" ? 'IYYY-"W"IW' : "YYYY-MM-DD";
-    const collected = (await ctx.db
-      .prepare(`SELECT to_char(paid_on::date, '${fmt}') period, SUM(amount) collected, COUNT(*) payments FROM payments WHERE paid_on BETWEEN ? AND ? GROUP BY period`)
-      .all(from, to)) as { period: string; collected: number; payments: number }[];
-    const billed = (await ctx.db
-      .prepare(
-        `SELECT to_char(invoice_date::date, '${fmt}') period, SUM(total) billed, SUM(discount_total) discounts, SUM(tax_total) tax, COUNT(*) invoices
-         FROM invoices WHERE status != 'void' AND invoice_date BETWEEN ? AND ? GROUP BY period`,
-      )
-      .all(from, to)) as { period: string; billed: number; discounts: number; tax: number; invoices: number }[];
+    const [collected, billed] = await Promise.all([
+      ctx.db
+        .prepare(`SELECT to_char(paid_on::date, '${fmt}') period, SUM(amount) collected, COUNT(*) payments FROM payments WHERE paid_on BETWEEN ? AND ? GROUP BY period`)
+        .all(from, to) as Promise<{ period: string; collected: number; payments: number }[]>,
+      ctx.db
+        .prepare(
+          `SELECT to_char(invoice_date::date, '${fmt}') period, SUM(total) billed, SUM(discount_total) discounts, SUM(tax_total) tax, COUNT(*) invoices
+           FROM invoices WHERE status != 'void' AND invoice_date BETWEEN ? AND ? GROUP BY period`,
+        )
+        .all(from, to) as Promise<{ period: string; billed: number; discounts: number; tax: number; invoices: number }[]>,
+    ]);
     const map = new Map<string, Record<string, number | string>>();
     for (const b of billed) map.set(b.period, { period: b.period, billed: b.billed, discounts: b.discounts, tax: b.tax, invoices: b.invoices, collected: 0, payments: 0 });
     for (const c of collected) {

@@ -1,6 +1,6 @@
 import "server-only";
 import { revalidatePath } from "next/cache";
-import { clinic } from "@/content/clinic";
+import { canonicalSiteUrl, clinic } from "@/content/clinic";
 import type { Review } from "@/content/reviews";
 import { decrypt, encrypt, oauthEncryptionConfigured } from "./crypto";
 import {
@@ -71,7 +71,7 @@ export function gbpOAuthConfigured(): boolean {
   );
 }
 
-const gbpRedirectUri = () => `${process.env.NEXT_PUBLIC_SITE_URL}/api/admin/google-reviews/callback`;
+const gbpRedirectUri = () => `${canonicalSiteUrl()}/api/admin/google-reviews/callback`;
 
 export function gbpAuthUrl(state: string): string {
   const p = new URLSearchParams({

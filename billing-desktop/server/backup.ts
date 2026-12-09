@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
+import { clearSessionCache } from "./auth";
 import type { Ctx } from "./context";
 import { nowIso, type DB } from "./db";
-import { getKV, setKV } from "./settings";
+import { clearSettingsCache, getKV, setKV } from "./settings";
 
 /**
  * Backups for the online (Postgres) billing app.
@@ -132,6 +133,8 @@ export async function restoreFromDoc(ctx: Ctx, input: unknown): Promise<{ safety
       }
     }
   })();
+  clearSessionCache(ctx.db);
+  clearSettingsCache(ctx.db);
   return { safetySnapshotId: safety.id, counts };
 }
 

@@ -91,20 +91,35 @@ export const defaultSettings: Settings = {
 };
 
 const KEY = "app_settings";
+const SETTINGS_CACHE_TTL_MS = 30_000;
+const settingsCache = new WeakMap<DB, { value: Settings; until: number }>();
+
+export function clearSettingsCache(db: DB) {
+  settingsCache.delete(db);
+}
 
 export async function getSettings(db: DB): Promise<Settings> {
+  const hit = settingsCache.get(db);
+  if (hit && hit.until > Date.now()) return hit.value;
   const row = (await db.prepare("SELECT value FROM settings WHERE key = ?").get(KEY)) as { value: string } | undefined;
-  if (!row) return structuredClone(defaultSettings);
-  const stored = JSON.parse(row.value);
-  const merged = Object.fromEntries(
-    Object.entries(defaultSettings).map(([k, v]) => [k, Array.isArray(v) ? stored[k] ?? v : { ...(v as object), ...(stored[k] ?? {}) }]),
-  );
-  const parsed = settingsSchema.safeParse(merged);
-  return parsed.success ? parsed.data : structuredClone(defaultSettings);
+  let resolved: Settings;
+  if (!row) {
+    resolved = structuredClone(defaultSettings);
+  } else {
+    const stored = JSON.parse(row.value);
+    const merged = Object.fromEntries(
+      Object.entries(defaultSettings).map(([k, v]) => [k, Array.isArray(v) ? stored[k] ?? v : { ...(v as object), ...(stored[k] ?? {}) }]),
+    );
+    const parsed = settingsSchema.safeParse(merged);
+    resolved = parsed.success ? parsed.data : structuredClone(defaultSettings);
+  }
+  settingsCache.set(db, { value: resolved, until: Date.now() + SETTINGS_CACHE_TTL_MS });
+  return resolved;
 }
 
 export async function saveSettings(db: DB, s: Settings) {
   (await db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(KEY, JSON.stringify(s)));
+  settingsCache.set(db, { value: s, until: Date.now() + SETTINGS_CACHE_TTL_MS });
 }
 
 /** Simple key/value state (counters, secrets, timestamps). */

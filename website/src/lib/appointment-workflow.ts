@@ -5,9 +5,11 @@ import {
   getRequest,
   issueActionToken,
   recordAppointmentAudit,
+  toSyncedInquiry,
   updateRequest,
   type AppointmentRequest,
 } from "./db";
+import { notifyBillingWebhook } from "./inquiry-sync";
 import {
   sendPatientConfirmationEmail,
   sendPatientDeclineEmail,
@@ -123,7 +125,10 @@ export async function approveAppointmentWorkflow(opts: {
     details: { confirmedDate: opts.date, confirmedTime: opts.time, durationMinutes: dur },
   });
 
-  const mail = await sendPatientConfirmationEmail(updated);
+  const [mail] = await Promise.all([
+    sendPatientConfirmationEmail(updated),
+    notifyBillingWebhook(toSyncedInquiry(updated)),
+  ]);
   return { ok: true, updated, emailSent: mail.sent, emailNote: mail.reason };
 }
 
@@ -174,7 +179,10 @@ export async function proposeRescheduleWorkflow(opts: {
   });
 
   const patientToken = await issueActionToken(req.id, "patient_reschedule", 120);
-  const mail = await sendPatientRescheduleProposalEmail(updated, patientToken);
+  const [mail] = await Promise.all([
+    sendPatientRescheduleProposalEmail(updated, patientToken),
+    notifyBillingWebhook(toSyncedInquiry(updated)),
+  ]);
   return { ok: true, updated, emailSent: mail.sent, emailNote: mail.reason };
 }
 
@@ -210,7 +218,10 @@ export async function declineOrCancelWorkflow(opts: {
     details: opts.reason ? { reason: opts.reason } : undefined,
   });
 
-  const mail = await sendPatientDeclineEmail(updated);
+  const [mail] = await Promise.all([
+    sendPatientDeclineEmail(updated),
+    notifyBillingWebhook(toSyncedInquiry(updated)),
+  ]);
   return { ok: true, updated, emailSent: mail.sent, emailNote: mail.reason };
 }
 
@@ -224,13 +235,16 @@ export async function markCompletedWorkflow(opts: {
   const updated = await updateRequest(req.id, { status: "completed" });
   if (!updated) return { ok: false, error: "Could not mark completed." };
 
-  await recordAppointmentAudit({
-    appointmentId: req.id,
-    reference: req.reference,
-    actor: opts.actor,
-    action: "completed",
-    previousStatus: req.status,
-    newStatus: "completed",
-  });
+  await Promise.all([
+    recordAppointmentAudit({
+      appointmentId: req.id,
+      reference: req.reference,
+      actor: opts.actor,
+      action: "completed",
+      previousStatus: req.status,
+      newStatus: "completed",
+    }),
+    notifyBillingWebhook(toSyncedInquiry(updated)),
+  ]);
   return { ok: true, updated };
 }

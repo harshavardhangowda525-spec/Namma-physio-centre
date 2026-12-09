@@ -135,6 +135,35 @@ export function whatsappChatUrl(message = WHATSAPP_PREFILLED_MESSAGE): string {
 /** Mark copy that still needs client sign-off. Shown as a subtle badge in non-production builds. */
 export const DRAFT_COPY = true;
 
-export const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://www.nammaphysiocentre.in";
+export const PRODUCTION_SITE_URL = "https://nammaphysiocentre.in";
+
+export function canonicalSiteUrl(requestOrigin?: string): string {
+  if (requestOrigin) {
+    try {
+      const u = new URL(requestOrigin);
+      if (u.hostname === "localhost" || u.hostname === "127.0.0.1") {
+        return u.origin;
+      }
+      if (u.hostname === "www.nammaphysiocentre.in" || u.hostname === "namma-physio-centre-psi.vercel.app") {
+        return PRODUCTION_SITE_URL;
+      }
+      return u.origin;
+    } catch {
+      // fall through
+    }
+  }
+  const raw = (process.env.NEXT_PUBLIC_SITE_URL || PRODUCTION_SITE_URL).trim().replace(/\/+$/, "");
+  if (
+    raw === "https://namma-physio-centre-psi.vercel.app" ||
+    raw === "https://www.nammaphysiocentre.in" ||
+    raw === "http://nammaphysiocentre.in" ||
+    raw === "http://www.nammaphysiocentre.in"
+  ) {
+    return PRODUCTION_SITE_URL;
+  }
+  return raw || PRODUCTION_SITE_URL;
+}
+
+export const siteUrl = canonicalSiteUrl();
 
 export const fullAddress = `${clinic.address.line1}, ${clinic.address.line2}, ${clinic.address.city}, ${clinic.address.state} ${clinic.address.postalCode}`;

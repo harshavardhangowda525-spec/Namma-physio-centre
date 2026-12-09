@@ -16,7 +16,7 @@ export async function GET(req: Request) {
     return NextResponse.redirect(new URL("/admin?gmail=error", req.url));
   }
   try {
-    await exchangeGmailCode(code);
+    await exchangeGmailCode(code, url.origin);
     return NextResponse.redirect(new URL("/admin?gmail=authorized_pending_test", req.url));
   } catch (e) {
     console.error("[gmail] OAuth callback failed", e);

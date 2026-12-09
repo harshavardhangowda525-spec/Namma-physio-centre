@@ -35,11 +35,23 @@ export type SessionUser = { id: number; username: string; displayName: string; r
 export type AppointmentStatus = "requested" | "confirmed" | "completed" | "cancelled" | "no_show";
 export const APPOINTMENT_STATUSES: AppointmentStatus[] = ["requested", "confirmed", "completed", "cancelled", "no_show"];
 
+export type WebsiteInquiryStatus =
+  | "pending_approval"
+  | "requested"
+  | "confirmed"
+  | "reschedule_proposed"
+  | "rescheduled"
+  | "declined"
+  | "rejected"
+  | "cancelled"
+  | "completed";
+
 export type AppointmentInquiry = {
   id: number;
   remoteId: number | null;
   reference: string;
   visitType: "clinic" | "home";
+  websiteStatus?: WebsiteInquiryStatus;
   patientName: string;
   mobile: string;
   email: string | null;
@@ -48,6 +60,13 @@ export type AppointmentInquiry = {
   pinCode: string | null;
   preferredDate: string;
   preferredTime: string;
+  confirmedDate?: string | null;
+  confirmedTime?: string | null;
+  proposedDate?: string | null;
+  proposedTime?: string | null;
+  clinicMessage?: string | null;
+  linkedPatientId?: number | null;
+  linkedAppointmentId?: number | null;
   reason: string | null;
   notes: string | null;
   consentAt: string;

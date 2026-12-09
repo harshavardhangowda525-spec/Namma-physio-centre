@@ -149,7 +149,14 @@ function configurePgTypes() {
 
 export async function openPostgres(connectionString: string): Promise<DB> {
   configurePgTypes();
-  const pool = new pg.Pool({ connectionString, max: 3, idleTimeoutMillis: 10_000, ssl: /sslmode=disable/.test(connectionString) ? undefined : { rejectUnauthorized: true } });
+  const pool = new pg.Pool({
+    connectionString,
+    max: 10,
+    idleTimeoutMillis: 60_000,
+    connectionTimeoutMillis: 10_000,
+    keepAlive: true,
+    ssl: /sslmode=disable/.test(connectionString) ? undefined : { rejectUnauthorized: true },
+  });
   const base: Executor = {
     async query(text, params) {
       const r = await pool.query(text, params);
@@ -487,6 +494,26 @@ const MIGRATIONS: string[] = [
     ('Joint Pain Management', 120000, 0, 1)
   ON CONFLICT (name) DO NOTHING;
   `,
+  /* 6 — composite performance indexes for dashboard, filters, joins & sessions */ `
+  CREATE INDEX IF NOT EXISTS invoices_status_date_idx ON invoices (status, invoice_date DESC, id DESC);
+  CREATE INDEX IF NOT EXISTS appointments_status_date_idx ON appointments (status, date, time);
+  CREATE INDEX IF NOT EXISTS invoice_items_invoice_idx ON invoice_items (invoice_id);
+  CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions (user_id);
+  CREATE INDEX IF NOT EXISTS clinical_notes_patient_idx ON clinical_notes (patient_id, created_at DESC);
+  `,
+  /* 7 — bidirectional website appointment status & confirmed schedule mirroring */ `
+  ALTER TABLE appointment_inquiries ADD COLUMN website_status TEXT NOT NULL DEFAULT 'pending_approval';
+  ALTER TABLE appointment_inquiries ADD COLUMN confirmed_date TEXT;
+  ALTER TABLE appointment_inquiries ADD COLUMN confirmed_time TEXT;
+  ALTER TABLE appointment_inquiries ADD COLUMN proposed_date TEXT;
+  ALTER TABLE appointment_inquiries ADD COLUMN proposed_time TEXT;
+  ALTER TABLE appointment_inquiries ADD COLUMN clinic_message TEXT;
+  ALTER TABLE appointment_inquiries ADD COLUMN remote_updated_at TEXT;
+  ALTER TABLE appointment_inquiries ADD COLUMN linked_patient_id INTEGER REFERENCES patients(id) ON DELETE SET NULL;
+  ALTER TABLE appointment_inquiries ADD COLUMN linked_appointment_id INTEGER REFERENCES appointments(id) ON DELETE SET NULL;
+  ALTER TABLE appointments ADD COLUMN website_reference TEXT;
+  CREATE UNIQUE INDEX IF NOT EXISTS appointments_website_ref_idx ON appointments (website_reference);
+  `,
 ];
 
 
@@ -508,6 +535,13 @@ const PG_EXTRA: Record<number, string> = {
 };
 
 export async function migrate(db: DB) {
+  // Fast-path check: on warm schemas, skip DDL + advisory lock transaction (saves 5 sequential round-trips on serverless cold starts).
+  try {
+    const fast = (await db.prepare("SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations").get()) as { v: number } | undefined;
+    if (fast && Number(fast.v) >= MIGRATIONS.length) return;
+  } catch {
+    // schema_migrations does not exist yet — proceed with full locked migration
+  }
   await db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
   await db.transaction(async () => {
     // Serialise concurrent cold starts (several serverless instances may boot at once).

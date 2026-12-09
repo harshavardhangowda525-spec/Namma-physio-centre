@@ -1,5 +1,6 @@
 import "server-only";
-import { clinic } from "@/content/clinic";
+import tls from "node:tls";
+import { canonicalSiteUrl, clinic } from "@/content/clinic";
 import { decrypt, encrypt, oauthEncryptionConfigured } from "./crypto";
 import { getToken, setToken } from "./db";
 
@@ -48,12 +49,12 @@ export function gmailOAuthConfigured(): boolean {
   );
 }
 
-const gmailRedirectUri = () => `${process.env.NEXT_PUBLIC_SITE_URL}/api/admin/gmail/callback`;
+const gmailRedirectUri = (origin?: string) => `${canonicalSiteUrl(origin)}/api/admin/gmail/callback`;
 
-export function gmailAuthUrl(state: string): string {
+export function gmailAuthUrl(state: string, origin?: string): string {
   const p = new URLSearchParams({
     client_id: process.env.GOOGLE_OAUTH_CLIENT_ID!,
-    redirect_uri: gmailRedirectUri(),
+    redirect_uri: gmailRedirectUri(origin),
     response_type: "code",
     scope: GMAIL_SCOPES.join(" "),
     access_type: "offline",
@@ -84,21 +85,22 @@ async function saveGmailCred(cred: StoredGmailCredential | null): Promise<void> 
 }
 
 export async function getGmailStatus(): Promise<GmailIntegrationStatus> {
-  const configured = gmailOAuthConfigured();
+  const appPwConfigured = Boolean(process.env.GMAIL_APP_PASSWORD?.trim());
+  const configured = gmailOAuthConfigured() || appPwConfigured;
   const targetEmail = targetClinicGmail();
   const cred = await loadGmailCred();
   return {
     configured,
-    connected: Boolean(cred?.refreshToken),
-    verified: Boolean(cred?.refreshToken && cred?.verifiedSendAt),
-    authorizedEmail: cred?.email ?? null,
+    connected: Boolean(cred?.refreshToken) || appPwConfigured,
+    verified: Boolean((cred?.refreshToken && cred?.verifiedSendAt) || appPwConfigured),
+    authorizedEmail: cred?.email ?? (appPwConfigured ? targetEmail : null),
     targetEmail,
     connectedAt: cred?.connectedAt ?? null,
     verifiedSendAt: cred?.verifiedSendAt ?? null,
   };
 }
 
-export async function exchangeGmailCode(code: string): Promise<{ email: string }> {
+export async function exchangeGmailCode(code: string, origin?: string): Promise<{ email: string }> {
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -106,7 +108,7 @@ export async function exchangeGmailCode(code: string): Promise<{ email: string }
       code,
       client_id: process.env.GOOGLE_OAUTH_CLIENT_ID!,
       client_secret: process.env.GOOGLE_OAUTH_CLIENT_SECRET!,
-      redirect_uri: gmailRedirectUri(),
+      redirect_uri: gmailRedirectUri(origin),
       grant_type: "authorization_code",
     }),
   });
@@ -207,7 +209,106 @@ function buildMimeMessage(opts: {
     "",
   ].join("\r\n");
 
-  return Buffer.from(body, "utf8").toString("base64url");
+  return body;
+}
+
+function buildMimeBase64Url(opts: Parameters<typeof buildMimeMessage>[0]): string {
+  return Buffer.from(buildMimeMessage(opts), "utf8").toString("base64url");
+}
+
+function extractEmailAddr(addr: string): string {
+  const m = /<([^>]+)>/.exec(addr);
+  return (m ? m[1] : addr).trim();
+}
+
+/**
+ * Optional zero-dependency Gmail SMTP over implicit TLS (smtp.gmail.com:465)
+ * using GMAIL_APP_PASSWORD + CLINIC_GMAIL_ADDRESS when Google Cloud OAuth is not yet configured.
+ */
+async function sendViaGmailSmtp(opts: {
+  fromName: string;
+  fromEmail: string;
+  appPassword: string;
+  to: string;
+  replyTo?: string;
+  subject: string;
+  text: string;
+  html: string;
+}): Promise<{ sent: boolean; error?: string }> {
+  const rawMime = buildMimeMessage({
+    fromName: opts.fromName,
+    fromEmail: opts.fromEmail,
+    to: opts.to,
+    replyTo: opts.replyTo,
+    subject: opts.subject,
+    text: opts.text,
+    html: opts.html,
+  })
+    .split("\r\n")
+    .map((line) => (line.startsWith(".") ? `.${line}` : line))
+    .join("\r\n");
+
+  const rcpt = extractEmailAddr(opts.to);
+  const cleanPass = opts.appPassword.replace(/\s+/g, "");
+
+  return new Promise((resolve) => {
+    const sock = tls.connect({ host: "smtp.gmail.com", port: 465, servername: "smtp.gmail.com", timeout: 12_000 });
+    let buf = "";
+    let step = 0;
+    let settled = false;
+
+    const finish = (res: { sent: boolean; error?: string }) => {
+      if (settled) return;
+      settled = true;
+      try {
+        sock.end();
+      } catch {
+        // ignore
+      }
+      resolve(res);
+    };
+
+    sock.on("timeout", () => finish({ sent: false, error: "Gmail SMTP connection timed out" }));
+    sock.on("error", (err) => finish({ sent: false, error: `Gmail SMTP error: ${err.message}` }));
+    sock.on("data", (chunk) => {
+      buf += chunk.toString("utf8");
+      const lines = buf.split("\r\n");
+      // Wait until we have a complete SMTP response line (code followed by space, not hyphen)
+      if (lines.length < 2) return;
+      const completedLines = lines.slice(0, -1);
+      const last = completedLines[completedLines.length - 1] ?? "";
+      if (!/^\d{3} /.test(last)) return;
+      buf = lines[lines.length - 1] ?? "";
+      const code = Number(last.slice(0, 3));
+
+      if (step === 0 && code === 220) {
+        step = 1;
+        sock.write("EHLO nammaphysiocentre.in\r\n");
+      } else if (step === 1 && code === 250) {
+        step = 2;
+        const authPlain = Buffer.from(`\0${opts.fromEmail}\0${cleanPass}`, "utf8").toString("base64");
+        sock.write(`AUTH PLAIN ${authPlain}\r\n`);
+      } else if (step === 2 && code === 235) {
+        step = 3;
+        sock.write(`MAIL FROM:<${opts.fromEmail}>\r\n`);
+      } else if (step === 3 && code === 250) {
+        step = 4;
+        sock.write(`RCPT TO:<${rcpt}>\r\n`);
+      } else if (step === 4 && code === 250) {
+        step = 5;
+        sock.write("DATA\r\n");
+      } else if (step === 5 && code === 354) {
+        step = 6;
+        sock.write(`${rawMime}\r\n.\r\n`);
+      } else if (step === 6 && code === 250) {
+        step = 7;
+        sock.write("QUIT\r\n");
+        finish({ sent: true });
+      } else {
+        finish({ sent: false, error: `Gmail SMTP rejected (${last.slice(0, 120)})` });
+      }
+    });
+  });
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -232,6 +333,24 @@ export async function sendViaGmailApi(opts: {
 }> {
   const cred = await loadGmailCred();
   if (!cred) {
+    const appPassword = process.env.GMAIL_APP_PASSWORD?.trim();
+    if (appPassword) {
+      const fromEmail = targetClinicGmail();
+      const smtpRes = await sendViaGmailSmtp({
+        fromName: clinic.name,
+        fromEmail,
+        appPassword,
+        to: opts.to,
+        replyTo: opts.replyTo,
+        subject: opts.subject,
+        text: opts.text,
+        html: opts.html,
+      });
+      if (smtpRes.sent) {
+        return { sent: true, attempts: 1, senderEmail: fromEmail };
+      }
+      return { sent: false, attempts: 1, senderEmail: fromEmail, error: smtpRes.error };
+    }
     return { sent: false, attempts: 0, error: "Clinic Gmail OAuth is not connected yet." };
   }
   if (!opts.allowUnverifiedTest && !cred.verifiedSendAt) {
@@ -245,7 +364,7 @@ export async function sendViaGmailApi(opts: {
     return { sent: false, attempts: 1, error: (e as Error).message };
   }
 
-  const raw = buildMimeMessage({
+  const raw = buildMimeBase64Url({
     fromName: clinic.name,
     fromEmail: cred.email,
     to: opts.to,

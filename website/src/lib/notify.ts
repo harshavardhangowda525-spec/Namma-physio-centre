@@ -1,5 +1,5 @@
 import "server-only";
-import { clinic, doctor, fullAddress, siteUrl, whatsappChatUrl } from "@/content/clinic";
+import { canonicalSiteUrl, clinic, doctor, fullAddress, whatsappChatUrl } from "@/content/clinic";
 import { maskEmail } from "./crypto";
 import {
   findEmailDelivery,
@@ -12,7 +12,7 @@ const esc = (s: string | null | undefined) =>
   (s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 function baseSiteUrl(): string {
-  return (process.env.NEXT_PUBLIC_SITE_URL || siteUrl).replace(/\/+$/, "");
+  return canonicalSiteUrl();
 }
 
 function consultationLabel(visitType: "clinic" | "home"): string {
@@ -65,11 +65,11 @@ async function deliverTrackedEmail(opts: {
     return { sent: true };
   }
 
-  // Optional Resend fallback ONLY for internal clinic new-request alerts (never spoofs patient confirmation sender)
-  if (opts.allowResendClinicFallback) {
+  // Transactional domain email fallback (Resend) when configured on verified clinic domain (e.g. nammaphysiocentre.in)
+  if (opts.allowResendClinicFallback || process.env.RESEND_API_KEY) {
     const key = process.env.RESEND_API_KEY;
     const from = process.env.NOTIFY_FROM_EMAIL;
-    const fallbackTo = process.env.NOTIFY_TO_EMAIL || opts.to;
+    const fallbackTo = opts.template === "clinic_new_request" ? process.env.NOTIFY_TO_EMAIL || opts.to : opts.to;
     if (key && from && fallbackTo) {
       try {
         const res = await fetch("https://api.resend.com/emails", {
@@ -78,6 +78,7 @@ async function deliverTrackedEmail(opts: {
           body: JSON.stringify({
             from,
             to: fallbackTo.split(",").map((s) => s.trim()),
+            reply_to: opts.replyTo || targetClinicGmail(),
             subject: opts.subject,
             html: opts.html,
             text: opts.text,
@@ -334,10 +335,15 @@ export async function sendPatientConfirmationEmail(
           `Scheduled at your provided address in ${[r.locality, r.pin_code].filter(Boolean).join(" ")}.`,
         ];
 
+  const visitArrivalSentence =
+    r.visit_type === "clinic"
+      ? `Your physiotherapy appointment has been approved and confirmed by our physiotherapist. You can visit the clinic on ${confirmedDate} at ${confirmedTime}.`
+      : `Your home physiotherapy appointment has been approved and confirmed by our physiotherapist for ${confirmedDate} at ${confirmedTime}.`;
+
   const text = [
     `Dear ${r.patient_name},`,
     "",
-    "Your physiotherapy appointment has been reviewed and confirmed by our physiotherapist.",
+    visitArrivalSentence,
     "",
     "Confirmed Appointment Details",
     `Physiotherapist: ${doctor.name}`,
@@ -372,7 +378,7 @@ export async function sendPatientConfirmationEmail(
       <div style="padding:24px;font-size:15px;line-height:1.6;color:#1c2534">
         <p style="margin:0 0 14px">Dear ${esc(r.patient_name)},</p>
         <p style="margin:0 0 18px">
-          Your physiotherapy appointment has been reviewed and confirmed by our physiotherapist.
+          ${esc(visitArrivalSentence)}
         </p>
 
         <div style="background:#eefaf8;border:1px solid #ace5dd;border-radius:14px;padding:16px 18px;margin-bottom:18px">

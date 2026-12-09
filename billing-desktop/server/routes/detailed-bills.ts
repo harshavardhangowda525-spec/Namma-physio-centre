@@ -133,20 +133,22 @@ function mapBillSummary(r: Record<string, unknown>): DetailedBillSummary {
 }
 
 async function loadDetailedBillFull(ctx: Ctx, billId: number): Promise<DetailedBillFull | null> {
-  const row = (await ctx.db
-    .prepare(
-      `SELECT b.*, p.patient_code, p.phone AS patient_phone
-       FROM detailed_bills b JOIN patients p ON p.id = b.patient_id
-       WHERE b.id = ?`,
-    )
-    .get(billId)) as Record<string, unknown> | undefined;
+  const [row, rawSessions, sig] = await Promise.all([
+    ctx.db
+      .prepare(
+        `SELECT b.*, p.patient_code, p.phone AS patient_phone
+         FROM detailed_bills b JOIN patients p ON p.id = b.patient_id
+         WHERE b.id = ?`,
+      )
+      .get(billId) as Promise<Record<string, unknown> | undefined>,
+    ctx.db
+      .prepare("SELECT * FROM detailed_bill_sessions WHERE detailed_bill_id = ? ORDER BY sl_no ASC")
+      .all(billId) as Promise<Record<string, unknown>[]>,
+    getLatestDocumentSignature(ctx, "detailed_bill", billId),
+  ]);
   if (!row) return null;
 
-  const sessions = (
-    (await ctx.db
-      .prepare("SELECT * FROM detailed_bill_sessions WHERE detailed_bill_id = ? ORDER BY sl_no ASC")
-      .all(billId)) as Record<string, unknown>[]
-  ).map((s) => ({
+  const sessions = rawSessions.map((s) => ({
     id: Number(s.id),
     slNo: Number(s.sl_no),
     sessionDate: String(s.session_date),
@@ -155,8 +157,6 @@ async function loadDetailedBillFull(ctx: Ctx, billId: number): Promise<DetailedB
     amount: Number(s.amount),
     sourceAppointmentId: s.source_appointment_id != null ? Number(s.source_appointment_id) : null,
   }));
-
-  const sig = (await getLatestDocumentSignature(ctx, "detailed_bill", billId));
 
   return {
     ...mapBillSummary(row),

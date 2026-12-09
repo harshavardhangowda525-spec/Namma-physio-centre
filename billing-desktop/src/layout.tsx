@@ -2,7 +2,7 @@ import { BarChart3, CalendarDays, CalendarPlus, FilePlus2, FileSpreadsheet, File
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import type { Role, SessionUser } from "../shared/types";
-import { IS_DEMO, post } from "./api";
+import { IS_DEMO, post, prefetchGet } from "./api";
 import { useAssistant } from "./assistant";
 import { useAuth } from "./auth";
 import { Logo, useToast } from "./ui";
@@ -20,6 +20,24 @@ export function Layout() {
     setQuick(false);
   }, [pathname]);
   const canReadInquiries = can("inquiries.read");
+  const canReadPatients = can("patients.read");
+  const canReadInvoices = can("invoices.read");
+
+  // Warm common clinic datasets right after initial screen paint so tab switches feel instant
+  useEffect(() => {
+    if (!user) return;
+    const timer = window.setTimeout(() => {
+      prefetchGet("/settings");
+      if (canReadInvoices) {
+        prefetchGet("/services");
+        prefetchGet("/invoices?q=&status=&from=&to=&limit=50&offset=0");
+      }
+      if (canReadPatients) {
+        prefetchGet("/patients?q=&limit=50&offset=0");
+      }
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [user, canReadInvoices, canReadPatients]);
 
   useEffect(() => {
     if (IS_DEMO || !canReadInquiries) return;

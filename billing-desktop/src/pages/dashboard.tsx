@@ -1,6 +1,7 @@
-import { AlertCircle, CalendarDays, FilePlus2, FileSpreadsheet, IndianRupee, Table2, BarChart3, UserPlus, Users, Wallet } from "lucide-react";
+import { AlertCircle, CalendarClock, CalendarDays, CheckCircle2, FilePlus2, FileSpreadsheet, Globe, IndianRupee, Table2, BarChart3, UserPlus, Users, Wallet } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
+import type { AppointmentInquiry } from "../../shared/types";
 import { get } from "../api";
 import { useAuth } from "../auth";
 import { Button, Empty, MobileList, MobileRow, PageTitle, StatusBadge, fmtDate, money, useLoad } from "../ui";
@@ -9,8 +10,10 @@ type Dash = {
   financial: boolean;
   totalPatients: number;
   todayAppointments: number;
-  upcomingAppointments: { id: number; date: string; time: string; visit_type: string; status: string; patient_name: string; patient_id: number; physiotherapist: string | null }[];
+  upcomingAppointments: { id: number; date: string; time: string; visit_type: string; status: string; patient_name: string; patient_id: number; physiotherapist: string | null; website_reference?: string | null }[];
   recentInvoices: { id: number; invoice_no: string; invoice_date: string; total: number; paid: number; status: string; patient_name: string }[];
+  pendingWebsiteInquiries?: AppointmentInquiry[];
+  pendingWebsiteCount?: number;
   todayCollected?: number;
   todayBilled?: number;
   monthCollected?: number;
@@ -185,6 +188,45 @@ export function DashboardPage() {
             )}
           </div>
 
+          {(data.pendingWebsiteCount ?? 0) > 0 && data.pendingWebsiteInquiries && (
+            <div className="card overflow-hidden border-teal-200 bg-teal-50/40">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-200/70 bg-teal-50/80 px-5 py-3">
+                <div className="flex items-center gap-2">
+                  <CalendarClock className="h-4 w-4 text-teal-700" />
+                  <h2 className="text-sm font-semibold text-navy-900">
+                    Website appointment requests awaiting approval ({data.pendingWebsiteCount})
+                  </h2>
+                </div>
+                <Button size="sm" onClick={() => nav("/appointments")}>
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Review &amp; approve
+                </Button>
+              </div>
+              <ul className="divide-y divide-line/70">
+                {data.pendingWebsiteInquiries.map((inq) => (
+                  <li
+                    key={inq.reference}
+                    className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm hover:bg-white/60 cursor-pointer"
+                    onClick={() => nav("/appointments")}
+                  >
+                    <div>
+                      <p className="font-semibold text-navy-900">
+                        {inq.patientName}{" "}
+                        <span className="ml-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold capitalize text-teal-800 ring-1 ring-line">
+                          {inq.visitType} visit
+                        </span>
+                      </p>
+                      <p className="text-xs text-muted">
+                        Preferred: <strong className="text-navy-900">{fmtDate(inq.preferredDate)}</strong> · {inq.preferredTime}
+                        {inq.reason ? ` · ${inq.reason}` : ""}
+                      </p>
+                    </div>
+                    <span className="text-xs font-semibold text-teal-800">Approve →</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {data.financial && data.trend && data.methods && (
             <div className="grid gap-6 xl:grid-cols-[2fr_1fr]">
               <TrendChart data={data.trend} monthCollected={data.monthCollected} monthBilled={data.monthBilled} />
@@ -216,7 +258,17 @@ export function DashboardPage() {
                   <table className="table mt-2"><tbody>
                     {data.upcomingAppointments.map((a) => (
                       <tr key={a.id} className="row-link" onClick={() => nav(`/patients/${a.patient_id}`)}>
-                        <td><p className="font-medium text-navy-900">{a.patient_name}</p><p className="text-xs text-muted capitalize">{a.visit_type} visit{a.physiotherapist ? ` · ${a.physiotherapist}` : ""}</p></td>
+                        <td>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-medium text-navy-900">{a.patient_name}</p>
+                            {a.website_reference && (
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-800 ring-1 ring-teal-200">
+                                <Globe className="h-2.5 w-2.5" /> Website
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted capitalize">{a.visit_type} visit{a.physiotherapist ? ` · ${a.physiotherapist}` : ""}</p>
+                        </td>
                         <td className="num text-right text-sm">{fmtDate(a.date)}<br /><span className="text-muted">{a.time}</span></td>
                         <td className="text-right"><StatusBadge status={a.status} /></td>
                       </tr>

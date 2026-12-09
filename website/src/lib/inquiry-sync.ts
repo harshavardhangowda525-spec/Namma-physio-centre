@@ -1,8 +1,10 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "crypto";
+import { decrypt, encrypt, oauthEncryptionConfigured } from "@/lib/crypto";
 import { getToken, setToken, type SyncedInquiry } from "@/lib/db";
 
 const PROVIDER = "inquiry_sync_tokens";
+const WEBHOOK_PROVIDER = "billing_webhook_target";
 const MAX_ACTIVE_TOKENS = 10;
 
 type StoredSyncToken = {
@@ -62,7 +64,7 @@ export async function verifySyncBearer(authHeader: string | null): Promise<boole
   return matched;
 }
 
-export async function issueSyncToken(label = "Clinic billing desktop"): Promise<string> {
+export async function issueSyncToken(label = "Clinic billing desktop", webhookUrl?: string): Promise<string> {
   const token = `npc_sync_${randomBytes(32).toString("base64url")}`;
   const existing = await readStoredTokens();
   const next: StoredSyncToken[] = [
@@ -75,29 +77,70 @@ export async function issueSyncToken(label = "Clinic billing desktop"): Promise<
     ...existing,
   ].slice(0, MAX_ACTIVE_TOKENS);
   await setToken(PROVIDER, JSON.stringify(next));
+
+  if (webhookUrl) {
+    try {
+      const parsed = new URL(webhookUrl.trim());
+      const isLoopback = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+      if (parsed.protocol === "https:" || (parsed.protocol === "http:" && isLoopback)) {
+        const payload = JSON.stringify({ url: parsed.toString(), token });
+        const stored = oauthEncryptionConfigured() ? `enc:${encrypt(payload)}` : `raw:${payload}`;
+        await setToken(WEBHOOK_PROVIDER, stored);
+      }
+    } catch {
+      // Ignore invalid optional webhook URL
+    }
+  }
+
   return token;
 }
 
+async function resolveWebhookTarget(): Promise<{ url: string; token: string } | null> {
+  const envUrl = process.env.BILLING_WEBHOOK_URL?.trim();
+  const envToken = process.env.INQUIRY_SYNC_TOKEN?.trim();
+  if (envUrl && envToken && envToken.length >= 20) {
+    return { url: envUrl, token: envToken };
+  }
+  try {
+    const raw = await getToken(WEBHOOK_PROVIDER);
+    if (!raw) return null;
+    const json = raw.startsWith("enc:")
+      ? oauthEncryptionConfigured()
+        ? decrypt(raw.slice(4))
+        : null
+      : raw.startsWith("raw:")
+        ? raw.slice(4)
+        : null;
+    if (!json) return null;
+    const parsed = JSON.parse(json) as { url?: string; token?: string };
+    if (parsed.url && parsed.token && parsed.token.length >= 20) {
+      return { url: parsed.url, token: parsed.token };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 /**
- * Optional instant push notification to a configured billing webhook endpoint
- * (e.g. local development or LAN relay). Never blocks or fails inquiry storage
- * when the local billing software is offline.
+ * Instant push notification to the paired billing webhook endpoint
+ * (e.g. https://namma-physio-billing.vercel.app/api/inquiries/webhook).
+ * Never blocks or fails inquiry storage/approval if the billing endpoint is offline.
  */
 export async function notifyBillingWebhook(inquiry: SyncedInquiry): Promise<void> {
-  const webhookUrl = process.env.BILLING_WEBHOOK_URL?.trim();
-  const envToken = process.env.INQUIRY_SYNC_TOKEN?.trim();
-  if (!webhookUrl || !envToken) return;
+  const target = await resolveWebhookTarget();
+  if (!target) return;
   try {
-    await fetch(webhookUrl, {
+    await fetch(target.url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${envToken}`,
+        Authorization: `Bearer ${target.token}`,
       },
       body: JSON.stringify({ inquiry }),
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.timeout(4000),
     });
   } catch {
-    // Expected whenever the local billing software is offline; cursor sync catches up on reconnect.
+    // Expected whenever the billing software is offline; cursor/timestamp sync catches up automatically.
   }
 }

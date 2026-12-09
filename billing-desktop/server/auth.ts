@@ -21,33 +21,88 @@ export function passwordProblem(pw: string): string | null {
 
 const sha = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
 
+const SESSION_CACHE_TTL_MS = 20_000;
+type CachedSession = { user: SessionUser; expiresAt: string; until: number };
+const sessionCacheMap = new WeakMap<DB, Map<string, CachedSession>>();
+
+function getSessionCache(db: DB): Map<string, CachedSession> {
+  let m = sessionCacheMap.get(db);
+  if (!m) {
+    m = new Map();
+    sessionCacheMap.set(db, m);
+  }
+  return m;
+}
+
+export function clearSessionCache(db: DB, userId?: number) {
+  const m = sessionCacheMap.get(db);
+  if (!m) return;
+  if (userId === undefined) {
+    m.clear();
+    return;
+  }
+  for (const [k, v] of m.entries()) {
+    if (v.user.id === userId) m.delete(k);
+  }
+}
+
 export async function createSession(db: DB, userId: number) {
   const token = crypto.randomBytes(32).toString("base64url");
   const expires = new Date(Date.now() + SESSION_HOURS * 3600_000).toISOString();
-  (await db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(nowIso()));
-  (await db.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").run(sha(token), userId, nowIso(), expires));
+  // Fire-and-forget expired session pruning or run alongside insert so login doesn't wait an extra round-trip
+  await Promise.all([
+    db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(nowIso()),
+    db.prepare("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").run(sha(token), userId, nowIso(), expires),
+  ]);
   return { token, maxAgeMs: SESSION_HOURS * 3600_000 };
 }
 
 export async function destroySession(db: DB, token: string | undefined) {
-  if (token) (await db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha(token)));
+  if (token) {
+    const h = sha(token);
+    getSessionCache(db).delete(h);
+    await db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(h);
+  }
 }
 
 export async function destroyUserSessions(db: DB, userId: number, exceptToken?: string) {
+  clearSessionCache(db, userId);
   if (exceptToken) (await db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").run(userId, sha(exceptToken)));
   else (await db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId));
 }
 
 export async function userForToken(db: DB, token: string | undefined): Promise<SessionUser | null> {
   if (!token) return null;
+  const h = sha(token);
+  const cache = getSessionCache(db);
+  const hit = cache.get(h);
+  const now = Date.now();
+  if (hit && hit.until > now) {
+    if (hit.expiresAt < nowIso()) {
+      cache.delete(h);
+      return null;
+    }
+    return hit.user;
+  }
   const row = (await db
     .prepare(
       `SELECT u.id, u.username, u.display_name, u.role, u.must_change_password, s.expires_at
        FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.active = 1`,
     )
-    .get(sha(token))) as { id: number; username: string; display_name: string; role: Role; must_change_password: number; expires_at: string } | undefined;
-  if (!row || row.expires_at < nowIso()) return null;
-  return { id: row.id, username: row.username, displayName: row.display_name, role: row.role, mustChangePassword: !!row.must_change_password };
+    .get(h)) as { id: number; username: string; display_name: string; role: Role; must_change_password: number; expires_at: string } | undefined;
+  if (!row || row.expires_at < nowIso()) {
+    cache.delete(h);
+    return null;
+  }
+  const user: SessionUser = {
+    id: row.id,
+    username: row.username,
+    displayName: row.display_name,
+    role: row.role,
+    mustChangePassword: !!row.must_change_password,
+  };
+  cache.set(h, { user, expiresAt: row.expires_at, until: now + SESSION_CACHE_TTL_MS });
+  return user;
 }
 
 let dummyHash: string | undefined;

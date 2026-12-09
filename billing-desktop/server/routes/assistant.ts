@@ -165,28 +165,44 @@ export function assistantRoutes(ctx: Ctx) {
     const t = today();
     const items: AssistantContextualSuggestion[] = [];
 
-    if (can(role, "appointments.read")) {
-      const apptRow = (await db
-        .prepare(
-          "SELECT COUNT(*) c FROM appointments WHERE date = ? AND status IN ('requested','confirmed')",
-        )
-        .get(t)) as { c: number };
-      if (Number(apptRow.c) > 0) {
-        items.push({
-          id: "today-appointments",
-          title: "Today's appointments",
-          detail: `${apptRow.c} active clinic/home session${Number(apptRow.c) === 1 ? "" : "s"} scheduled for ${fmtShortDate(t)}.`,
-          badge: `${apptRow.c} today`,
-          tone: "teal",
-          actionLabel: "Open appointment register",
-          route: "/appointments",
-          query: "Show today's appointments",
-        });
-      }
+    const [apptRow, sync, out, unsigned, lastBackupAt] = await Promise.all([
+      can(role, "appointments.read")
+        ? (db
+            .prepare("SELECT COUNT(*) c FROM appointments WHERE date = ? AND status IN ('requested','confirmed')")
+            .get(t) as Promise<{ c: number }>)
+        : Promise.resolve(null),
+      can(role, "inquiries.read") ? getInquirySyncStatus(ctx) : Promise.resolve(null),
+      can(role, "invoices.read")
+        ? (db
+            .prepare(
+              "SELECT COUNT(*) c, COALESCE(SUM(total - paid), 0) s FROM invoices WHERE status IN ('unpaid','partial') AND (total - paid) > 0",
+            )
+            .get() as Promise<{ c: number; s: number }>)
+        : Promise.resolve(null),
+      can(role, "detailed_bills.read")
+        ? (db
+            .prepare(
+              "SELECT COUNT(*) c FROM detailed_bills WHERE status IN ('draft','ready_for_signature') AND superseded_by_id IS NULL",
+            )
+            .get() as Promise<{ c: number }>)
+        : Promise.resolve(null),
+      can(role, "backups.manage") ? getKV(db, "last_backup_at") : Promise.resolve(null),
+    ]);
+
+    if (apptRow && Number(apptRow.c) > 0) {
+      items.push({
+        id: "today-appointments",
+        title: "Today's appointments",
+        detail: `${apptRow.c} active clinic/home session${Number(apptRow.c) === 1 ? "" : "s"} scheduled for ${fmtShortDate(t)}.`,
+        badge: `${apptRow.c} today`,
+        tone: "teal",
+        actionLabel: "Open appointment register",
+        route: "/appointments",
+        query: "Show today's appointments",
+      });
     }
 
-    if (can(role, "inquiries.read")) {
-      const sync = await getInquirySyncStatus(ctx);
+    if (sync) {
       if (sync.totalInquiries > 0) {
         items.push({
           id: "website-inquiries",
@@ -210,48 +226,33 @@ export function assistantRoutes(ctx: Ctx) {
       }
     }
 
-    if (can(role, "invoices.read")) {
-      const out = (await db
-        .prepare(
-          "SELECT COUNT(*) c, COALESCE(SUM(total - paid), 0) s FROM invoices WHERE status IN ('unpaid','partial') AND (total - paid) > 0",
-        )
-        .get()) as { c: number; s: number };
-      if (Number(out.c) > 0) {
-        items.push({
-          id: "outstanding-payments",
-          title: "Outstanding payments",
-          detail: `${out.c} unpaid or part-paid ${Number(out.c) === 1 ? "invoice" : "invoices"} (${inr(Number(out.s))} balance).`,
-          badge: inr(Number(out.s)),
-          tone: "rose",
-          actionLabel: "Review balances",
-          route: "/invoices?status=outstanding",
-          query: "Show all unpaid invoices",
-        });
-      }
+    if (out && Number(out.c) > 0) {
+      items.push({
+        id: "outstanding-payments",
+        title: "Outstanding payments",
+        detail: `${out.c} unpaid or part-paid ${Number(out.c) === 1 ? "invoice" : "invoices"} (${inr(Number(out.s))} balance).`,
+        badge: inr(Number(out.s)),
+        tone: "rose",
+        actionLabel: "Review balances",
+        route: "/invoices?status=outstanding",
+        query: "Show all unpaid invoices",
+      });
     }
 
-    if (can(role, "detailed_bills.read")) {
-      const unsigned = (await db
-        .prepare(
-          "SELECT COUNT(*) c FROM detailed_bills WHERE status IN ('draft','ready_for_signature') AND superseded_by_id IS NULL",
-        )
-        .get()) as { c: number };
-      if (Number(unsigned.c) > 0) {
-        items.push({
-          id: "unsigned-detailed-bills",
-          title: "Unsigned detailed bills",
-          detail: `${unsigned.c} Detailed Physiotherapy ${Number(unsigned.c) === 1 ? "Bill awaits" : "Bills await"} signature or finalization.`,
-          badge: `${unsigned.c} open`,
-          tone: "amber",
-          actionLabel: "Review documents",
-          route: "/detailed-bills",
-          query: "Show unsigned detailed bills",
-        });
-      }
+    if (unsigned && Number(unsigned.c) > 0) {
+      items.push({
+        id: "unsigned-detailed-bills",
+        title: "Unsigned detailed bills",
+        detail: `${unsigned.c} Detailed Physiotherapy ${Number(unsigned.c) === 1 ? "Bill awaits" : "Bills await"} signature or finalization.`,
+        badge: `${unsigned.c} open`,
+        tone: "amber",
+        actionLabel: "Review documents",
+        route: "/detailed-bills",
+        query: "Show unsigned detailed bills",
+      });
     }
 
     if (can(role, "backups.manage")) {
-      const lastBackupAt = await getKV(db, "last_backup_at");
       const overdue = isDue(lastBackupAt);
       if (overdue) {
         items.push({
@@ -362,19 +363,21 @@ export function assistantRoutes(ctx: Ctx) {
             ? `Last 7 days (${fmtShortDate(from)} – ${fmtShortDate(t)})`
             : `This month (${fmtShortDate(from)} – ${fmtShortDate(t)})`;
 
-      const billedRow = (await db
-        .prepare(
-          "SELECT COALESCE(SUM(total), 0) s, COUNT(*) c FROM invoices WHERE status != 'void' AND invoice_date BETWEEN ? AND ?",
-        )
-        .get(from, t)) as { s: number; c: number };
-      const collectedRow = (await db
-        .prepare("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) c FROM payments WHERE paid_on BETWEEN ? AND ?")
-        .get(from, t)) as { s: number; c: number };
-      const outRow = (await db
-        .prepare(
-          "SELECT COALESCE(SUM(total - paid), 0) s, COUNT(*) c FROM invoices WHERE status IN ('unpaid','partial') AND invoice_date BETWEEN ? AND ?",
-        )
-        .get(from, t)) as { s: number; c: number };
+      const [billedRow, collectedRow, outRow] = await Promise.all([
+        db
+          .prepare(
+            "SELECT COALESCE(SUM(total), 0) s, COUNT(*) c FROM invoices WHERE status != 'void' AND invoice_date BETWEEN ? AND ?",
+          )
+          .get(from, t) as Promise<{ s: number; c: number }>,
+        db
+          .prepare("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) c FROM payments WHERE paid_on BETWEEN ? AND ?")
+          .get(from, t) as Promise<{ s: number; c: number }>,
+        db
+          .prepare(
+            "SELECT COALESCE(SUM(total - paid), 0) s, COUNT(*) c FROM invoices WHERE status IN ('unpaid','partial') AND invoice_date BETWEEN ? AND ?",
+          )
+          .get(from, t) as Promise<{ s: number; c: number }>,
+      ]);
 
       const billed = Number(billedRow.s);
       const collected = Number(collectedRow.s);
@@ -1310,9 +1313,11 @@ export function assistantRoutes(ctx: Ctx) {
     // 17. Backups Health & Snapshots (Requires backups.manage; never exposes secrets)
     if (recognized.intentId === "backups_status") {
       if (!(await enforce("backups.manage", "database backup status & configuration", "Settings → Backups"))) return;
-      const lastBackupAt = await getKV(db, "last_backup_at");
-      const lastError = await getKV(db, "last_backup_error");
-      const snapshots = await listSnapshots(db);
+      const [lastBackupAt, lastError, snapshots] = await Promise.all([
+        getKV(db, "last_backup_at"),
+        getKV(db, "last_backup_error"),
+        listSnapshots(db),
+      ]);
       const overdue = isDue(lastBackupAt);
 
       return void res.json({

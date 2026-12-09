@@ -10,6 +10,7 @@ export const runtime = "nodejs";
 const pairSchema = z.object({
   password: z.string().min(1, "Enter the website admin password"),
   deviceLabel: z.string().trim().max(80).optional(),
+  webhookUrl: z.string().trim().max(300).optional(),
 });
 
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -49,7 +50,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const token = await issueSyncToken(parsed.data.deviceLabel);
+    const token = await issueSyncToken(parsed.data.deviceLabel, parsed.data.webhookUrl);
     return NextResponse.json({ token }, { status: 201, headers: NO_STORE });
   } catch (e) {
     console.error("[inquiry-sync] failed to issue sync token", e instanceof StorageUnavailableError ? e.message : e);

@@ -1,4 +1,5 @@
 import "server-only";
+import { canonicalSiteUrl } from "@/content/clinic";
 import { decrypt, encrypt, oauthEncryptionConfigured } from "./crypto";
 import { getToken, setToken, type AppointmentRequest } from "./db";
 
@@ -23,7 +24,7 @@ export function calendarConfigured() {
 }
 
 const calendarId = () => encodeURIComponent(process.env.GOOGLE_CALENDAR_ID || "primary");
-const redirectUri = () => `${process.env.NEXT_PUBLIC_SITE_URL}/api/admin/calendar/callback`;
+const redirectUri = () => `${canonicalSiteUrl()}/api/admin/calendar/callback`;
 
 export function googleCalendarDayUrl(date: string): string {
   const [y, m, d] = date.split("-").map((v) => Number(v));

@@ -1,6 +1,6 @@
 # Handoff: current state & next steps
 
-_Last updated: 2026-12-04 (implemented privacy-first Secure Data Assistant & interactive software guidance system across `billing-desktop/`, consolidated invoice line selector to a single website-services dropdown, and added duplicate-checked inquiry-to-patient prefill enrollment). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
+_Last updated: 2026-12-09 (configured live custom domain `https://nammaphysiocentre.in`, connected website & billing software for bidirectional appointment reflection + 1-click patient confirmation emails, and overhauled billing app performance across DB queries, caching, and lazy bundle splitting). Update this file whenever you commit (see `CLAUDE.md`, Rule 1)._
 
 ## Continuation prompt
 Paste this into a new session (Claude Code, Antigravity, etc.) with the GitHub repo attached:
@@ -58,7 +58,19 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Dec 4): Secure Data Assistant, interactive walkthroughs, inquiry-to-patient prefill & single website-service selector
+## Latest changes (Dec 9): Live domain `nammaphysiocentre.in`, bidirectional website ↔ billing appointment connection & confirmation emails, and billing speed overhaul
+- **Live Domain `https://nammaphysiocentre.in` (`website/src/content/clinic.ts`, `website/.env.example`, `billing-desktop/server/inquiry-sync.ts`):**
+  - Canonicalized production origin to **`https://nammaphysiocentre.in`** (`canonicalSiteUrl()` and `validateWebsiteUrl()` automatically normalize `www.nammaphysiocentre.in` — which redirects `307` to `/` on Hostinger CDN — and legacy `namma-physio-centre-psi.vercel.app` to `https://nammaphysiocentre.in`).
+  - Updated all Gmail, Calendar, and Google Business Profile OAuth callback URLs and email action links to use `canonicalSiteUrl(...)`.
+- **Bidirectional Website ↔ Billing Appointment Sync & Patient Confirmation Emails (`website/src/app/api/inquiries/{pair,sync,decide}/route.ts`, `website/src/lib/appointment-workflow.ts`, `website/src/lib/notify.ts`, `billing-desktop/server/inquiry-sync.ts`, `billing-desktop/src/pages/{inquiries,appointments,dashboard}.tsx`):**
+  - Enriched `SyncedInquiry` with `status`, `requested_service`, `confirmed_date`, `confirmed_time`, `proposed_date`, `proposed_time`, `clinic_message`, and `updated_at`, plus `updated_since` delta watermarks and automatic outbound webhook registration (`billing_webhook_target`) during `/api/inquiries/pair`.
+  - Added `POST /api/inquiries/decide` on `website/` (authenticated via paired Bearer sync token) and `POST /api/inquiries/:reference/decide` on `billing-desktop/` (`requirePerm("appointments.write")`) so Dr. Sunil can approve/confirm or decline website appointment requests directly from **Dashboard**, **Appointments**, or **Appointment Inquiries** in `namma-physio-billing.vercel.app` (as well as from Gmail or `nammaphysiocentre.in/admin`) while keeping all email credentials strictly on `website/`.
+  - Confirmed website bookings automatically mirror onto the clinic's **Appointments** schedule (`appointments.website_reference`, Migration v7) without auto-enrolling unapproved inquiries, and send the patient a confirmation email stating their appointment is confirmed and they can visit the clinic at the confirmed date and time (supporting Gmail OAuth 2.0, zero-dependency `GMAIL_APP_PASSWORD` TLS SMTP on port 465, or Resend).
+- **Billing Software Speed & Data-Fetching Overhaul (`billing-desktop/server/{db,auth,settings}.ts`, `server/routes/{reports,core,detailed-bills,inquiries,assistant,admin}.ts`, `src/{api,layout,assistant,main}.tsx`, `vercel.json`):**
+  - Collapsed the 36-sequential-query waterfall in `GET /api/dashboard` into **one single `Promise.all`**, parallelized `/patients`, `/patients/:id`, `/invoices`, `/invoices/:id`, `/reports/revenue`, `/inquiries`, and `/assistant/*`, added Migration v6 composite indexes, tuned `pg.Pool` (`max: 10, idleTimeoutMillis: 60_000, keepAlive: true`), fast-pathed `migrate()` when up to date, and added short-TTL `WeakMap` caches for session lookups (20s) and clinic settings (30s).
+  - Added session-scoped Stale-While-Revalidate `GET` caching + concurrent request deduplication in `src/api.ts` (cleared immediately on any mutation/logout), post-login background route prefetching, `React.lazy()` route code-splitting in `src/main.tsx`, and 1-year `immutable` asset caching in `billing-desktop/vercel.json`.
+
+## Earlier changes (Dec 4): Secure Data Assistant, interactive walkthroughs, inquiry-to-patient prefill & single website-service selector
 - **Single Website-Service Selector in Invoice Editor (`billing-desktop/src/pages/invoice-editor.tsx`, `src/demo-backend.ts`):**
   - Replaced the two-dropdown service/condition UI with **one single `Service` dropdown** containing strictly the 11 published Namma Physiotherapy Centre website services (`WEBSITE_SERVICES`), while preserving legacy descriptions when editing historical unpaid invoices. Cleaned `src/demo-backend.ts` service catalogue (`npb_demo_sandbox_v4`) to match the exact 11 website services.
 - **Secure Data Assistant & Interactive Software Guidance System (`billing-desktop/shared/assistant-knowledge.ts`, `server/routes/assistant.ts`, `src/assistant.tsx`, `docs/SECURE-DATA-ASSISTANT.md`):**

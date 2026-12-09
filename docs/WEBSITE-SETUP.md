@@ -5,8 +5,8 @@ Next.js 15 · TypeScript · Tailwind CSS 4 · Motion · Radix Dialog · Neon Pos
 ## 0. Current deployment & branches
 | | |
 |---|---|
-| Live production (`main`) | https://namma-physio-centre-psi.vercel.app |
-| Preview branch | `feat/client-enhancements-v2` (deploy to Vercel Preview first; merge to `main` only after client approval) |
+| Live production (`main`) | **https://nammaphysiocentre.in** (always use apex domain without `www.`) |
+| Legacy Vercel alias | https://namma-physio-centre-psi.vercel.app (`canonicalSiteUrl()` normalizes links to `https://nammaphysiocentre.in`) |
 | Clean backup branch | `backup/pre-enhancements-20261127` |
 | Vercel project | `namma-physio-centre` (root directory `website/`, Singapore `sin1`, Node 22) |
 | Database | Neon project `namma-physio-website` (`aws-ap-southeast-1`) |
@@ -23,7 +23,7 @@ Without `DATABASE_URL`, booking requests and action tokens run safely **in memor
 ## 2. Environment variables (`website/.env.example`)
 | Variable | Purpose |
 |---|---|
-| `NEXT_PUBLIC_SITE_URL` | Canonical public URL, e.g. `https://namma-physio-centre-psi.vercel.app` |
+| `NEXT_PUBLIC_SITE_URL` | Canonical public URL: `https://nammaphysiocentre.in` |
 | `DATABASE_URL` | Neon **pooled** Postgres connection string |
 | `ADMIN_PASSWORD_HASH` | Generate via `npm run admin:hash -- "your-strong-password"` |
 | `ADMIN_SESSION_SECRET` | 32+ random hex chars (`openssl rand -hex 32`) |
@@ -31,6 +31,7 @@ Without `DATABASE_URL`, booking requests and action tokens run safely **in memor
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Shared Google Cloud Web OAuth 2.0 client for Gmail notifications, Google Calendar, and Google Business Profile reviews |
 | `CALENDAR_TOKEN_ENCRYPTION_KEY` | 64 hex chars (`openssl rand -hex 32`) used to AES-256-GCM encrypt Gmail, Calendar, and GBP refresh tokens at rest in Neon |
 | `GMAIL_NOTIFICATION_EMAIL` | Target doctor Gmail inbox (`Smilewithsidhu2008@gmail.com`) |
+| `GMAIL_APP_PASSWORD` | Optional 16-char Google App Password for `Smilewithsidhu2008@gmail.com` (zero-dependency TLS SMTP fallback on port 465 if Gmail OAuth is not yet authorized) |
 | `GOOGLE_CALENDAR_ID` | Calendar ID (`primary` by default) |
 | `GOOGLE_PLACES_API_KEY`, `GOOGLE_PLACE_ID` | Places API (New) fallback for live rating, total review count, and latest 5 reviews |
 | `GOOGLE_GBP_ACCOUNT_ID`, `GOOGLE_GBP_LOCATION_ID` | Optional explicit Google Business Profile IDs for full dynamic review sync |

@@ -393,6 +393,17 @@ export async function updateRequest(id: number, patch: RequestPatch): Promise<Ap
   return cur;
 }
 
+export async function getRequestByReference(reference: string): Promise<AppointmentRequest | null> {
+  const ref = reference.trim();
+  if (!ref) return null;
+  if (sql) {
+    await ensureSchema();
+    const rows = await sql`SELECT * FROM appointment_requests WHERE reference = ${ref} LIMIT 1`;
+    return rows[0] ? normalise(rows[0]) : null;
+  }
+  return mem().requests.find((r) => r.reference === ref) ?? null;
+}
+
 /** Confirmed appointments on a date (used for scheduling overlap checks). */
 export async function confirmedOn(date: string): Promise<AppointmentRequest[]> {
   if (sql) {
@@ -865,6 +876,7 @@ export type SyncedInquiry = Pick<
   | "id"
   | "reference"
   | "visit_type"
+  | "status"
   | "patient_name"
   | "mobile"
   | "email"
@@ -873,10 +885,17 @@ export type SyncedInquiry = Pick<
   | "pin_code"
   | "preferred_date"
   | "preferred_time"
+  | "requested_service"
+  | "confirmed_date"
+  | "confirmed_time"
+  | "proposed_date"
+  | "proposed_time"
+  | "clinic_message"
   | "reason"
   | "notes"
   | "consent_at"
   | "created_at"
+  | "updated_at"
 >;
 
 export function toSyncedInquiry(r: AppointmentRequest): SyncedInquiry {
@@ -884,6 +903,7 @@ export function toSyncedInquiry(r: AppointmentRequest): SyncedInquiry {
     id: r.id,
     reference: r.reference,
     visit_type: r.visit_type,
+    status: r.status,
     patient_name: r.patient_name,
     mobile: r.mobile,
     email: r.email,
@@ -892,10 +912,17 @@ export function toSyncedInquiry(r: AppointmentRequest): SyncedInquiry {
     pin_code: r.pin_code,
     preferred_date: r.preferred_date,
     preferred_time: r.preferred_time,
+    requested_service: r.requested_service ?? null,
+    confirmed_date: r.confirmed_date ?? null,
+    confirmed_time: r.confirmed_time ?? null,
+    proposed_date: r.proposed_date ?? null,
+    proposed_time: r.proposed_time ?? null,
+    clinic_message: r.clinic_message ?? null,
     reason: r.reason ?? r.requested_service ?? null,
     notes: r.notes,
     consent_at: r.consent_at,
     created_at: r.created_at,
+    updated_at: r.updated_at,
   };
 }
 
@@ -929,28 +956,45 @@ export async function findRecentDuplicateRequest(r: NewRequest): Promise<Appoint
   );
 }
 
-/** Returns inquiries in ascending ID order for cursor-based synchronization with the local billing app. */
-export async function listInquiriesForSync(afterId = 0, limit = 200): Promise<SyncedInquiry[]> {
+/** Returns inquiries in ascending ID / update order for cursor + status synchronization with the billing app. */
+export async function listInquiriesForSync(
+  afterId = 0,
+  limit = 200,
+  updatedSince?: string | null,
+): Promise<SyncedInquiry[]> {
   const safeAfter = Math.max(0, Math.floor(afterId));
   const safeLimit = Math.min(500, Math.max(1, Math.floor(limit)));
+  const validUpdatedSince =
+    updatedSince && !isNaN(new Date(updatedSince).getTime()) ? new Date(updatedSince).toISOString() : null;
+
   if (sql) {
     await ensureSchema();
     const rows =
-      safeAfter === 0
+      safeAfter === 0 && !validUpdatedSince
         ? await sql`SELECT * FROM appointment_requests ORDER BY id ASC LIMIT ${safeLimit}`
-        : await sql`
-            SELECT * FROM appointment_requests
-            WHERE id > ${safeAfter}
-               OR (id > ${Math.max(0, safeAfter - 50)} AND created_at >= now() - interval '2 minutes')
-            ORDER BY id ASC
-            LIMIT ${safeLimit}`;
+        : validUpdatedSince
+          ? await sql`
+              SELECT * FROM appointment_requests
+              WHERE id > ${safeAfter}
+                 OR updated_at > ${validUpdatedSince}
+                 OR (id > ${Math.max(0, safeAfter - 50)} AND created_at >= now() - interval '2 minutes')
+              ORDER BY id ASC
+              LIMIT ${safeLimit}`
+          : await sql`
+              SELECT * FROM appointment_requests
+              WHERE id > ${safeAfter}
+                 OR (id > ${Math.max(0, safeAfter - 50)} AND created_at >= now() - interval '2 minutes')
+              ORDER BY id ASC
+              LIMIT ${safeLimit}`;
     return rows.map((r) => toSyncedInquiry(normalise(r)));
   }
   const cutoff = Date.now() - 2 * 60_000;
+  const updCutoff = validUpdatedSince ? new Date(validUpdatedSince).getTime() : null;
   return mem()
     .requests.filter(
       (r) =>
         r.id > safeAfter ||
+        (updCutoff !== null && new Date(r.updated_at).getTime() > updCutoff) ||
         (safeAfter > 0 && r.id > Math.max(0, safeAfter - 50) && new Date(r.created_at).getTime() >= cutoff),
     )
     .sort((a, b) => a.id - b.id)

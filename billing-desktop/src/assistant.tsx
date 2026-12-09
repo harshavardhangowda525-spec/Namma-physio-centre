@@ -155,26 +155,34 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     setShowOnboarding(true);
   }, []);
 
-  const loadSuggestions = useCallback(async () => {
-    if (!user || user.mustChangePassword) return;
-    try {
-      const res = await get<{ suggestions: AssistantContextualSuggestion[]; prompts: string[] }>(
-        "/assistant/suggestions",
-      );
-      setSuggestions(res.suggestions);
-      setDefaultPrompts(res.prompts);
-    } catch {
-      // keep silent if offline or unauthenticated
-    }
-  }, [user]);
+  const lastSuggestionsAt = useRef(0);
+  const loadSuggestions = useCallback(
+    async (force = false) => {
+      if (!user || user.mustChangePassword) return;
+      if (!force && Date.now() - lastSuggestionsAt.current < 45_000) return;
+      lastSuggestionsAt.current = Date.now();
+      try {
+        const res = await get<{ suggestions: AssistantContextualSuggestion[]; prompts: string[] }>(
+          "/assistant/suggestions",
+        );
+        setSuggestions(res.suggestions);
+        setDefaultPrompts(res.prompts);
+      } catch {
+        // keep silent if offline or unauthenticated
+      }
+    },
+    [user],
+  );
 
+  // Defer initial badge check slightly so primary page data loads first without contention
   useEffect(() => {
-    void loadSuggestions();
-  }, [loadSuggestions, loc.pathname]);
+    const t = window.setTimeout(() => void loadSuggestions(false), 500);
+    return () => window.clearTimeout(t);
+  }, [loadSuggestions]);
 
   useEffect(() => {
     if (open) {
-      void loadSuggestions();
+      void loadSuggestions(true);
       setTimeout(() => inputRef.current?.focus(), 80);
     }
   }, [open, loadSuggestions]);

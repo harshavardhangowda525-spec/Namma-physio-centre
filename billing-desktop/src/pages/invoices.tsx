@@ -22,7 +22,12 @@ export function InvoicesPage() {
     setPage(0);
   }, [params]);
   useEffect(() => {
-    const t = setTimeout(() => (setDq(q), setPage(0)), 200);
+    if (!q) {
+      setDq("");
+      setPage(0);
+      return;
+    }
+    const t = setTimeout(() => (setDq(q), setPage(0)), 150);
     return () => clearTimeout(t);
   }, [q]);
   const { data, loading } = useLoad(

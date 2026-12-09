@@ -5,6 +5,7 @@ import { can } from "../../shared/types";
 import { audit, requirePerm } from "../auth";
 import type { Ctx } from "../context";
 import { nowIso, today, type DB } from "../db";
+import { decideWebsiteInquiry, maybeSyncInquiriesThrottled } from "../inquiry-sync";
 import { getKV, getSettings, setKV } from "../settings";
 
 export class HttpError extends Error {
@@ -74,33 +75,39 @@ export function coreRoutes(ctx: Ctx) {
     const where = q
       ? "WHERE p.name LIKE @like OR p.phone LIKE @like OR regexp_replace(COALESCE(p.phone, ''), '[^0-9]', '', 'g') LIKE @digitLike OR p.patient_code LIKE @like OR p.email LIKE @like"
       : "";
-    const rows = (await ctx.db
-      .prepare(
-        `SELECT p.*, COALESCE(SUM(CASE WHEN i.status IN ('unpaid', 'partial') THEN i.total - i.paid ELSE 0 END), 0) AS outstanding,
-                MAX(CASE WHEN i.status != 'void' THEN i.invoice_date END) AS last_invoice
-         FROM patients p LEFT JOIN invoices i ON i.patient_id = p.id ${where}
-         GROUP BY p.id ORDER BY p.updated_at DESC LIMIT @limit OFFSET @offset`,
-      )
-      .all({ like, digitLike, limit, offset })) as Record<string, unknown>[];
-    const total = Number(((await ctx.db.prepare(`SELECT COUNT(*) c FROM patients p ${where}`).get(q ? { like, digitLike } : {})) as { c: number }).c);
+    const [rows, countRow] = await Promise.all([
+      ctx.db
+        .prepare(
+          `SELECT p.*, COALESCE(SUM(CASE WHEN i.status IN ('unpaid', 'partial') THEN i.total - i.paid ELSE 0 END), 0) AS outstanding,
+                  MAX(CASE WHEN i.status != 'void' THEN i.invoice_date END) AS last_invoice
+           FROM patients p LEFT JOIN invoices i ON i.patient_id = p.id ${where}
+           GROUP BY p.id ORDER BY p.updated_at DESC LIMIT @limit OFFSET @offset`,
+        )
+        .all({ like, digitLike, limit, offset }) as Promise<Record<string, unknown>[]>,
+      ctx.db.prepare(`SELECT COUNT(*) c FROM patients p ${where}`).get(q ? { like, digitLike } : {}) as Promise<{ c: number }>,
+    ]);
+    const total = Number(countRow.c);
     res.json({ total, items: rows.map((p) => ({ ...patientRow(p), outstanding: Number(p.outstanding ?? 0), lastInvoice: p.last_invoice ?? null })) });
   });
 
   r.get("/patients/:id", requirePerm("patients.read"), async (req, res) => {
-    const p = (await ctx.db.prepare("SELECT * FROM patients WHERE id = ?").get(id(req))) as Record<string, unknown> | undefined;
+    const pid = id(req);
+    const [p, invoices, payments, appointments, totals] = await Promise.all([
+      ctx.db.prepare("SELECT * FROM patients WHERE id = ?").get(pid) as Promise<Record<string, unknown> | undefined>,
+      ctx.db.prepare("SELECT id, invoice_no, invoice_date, total, paid, status FROM invoices WHERE patient_id = ? ORDER BY invoice_date DESC, id DESC").all(pid),
+      ctx.db
+        .prepare("SELECT pay.id, pay.receipt_no, pay.amount, pay.method, pay.paid_on, i.invoice_no FROM payments pay JOIN invoices i ON i.id = pay.invoice_id WHERE i.patient_id = ? ORDER BY pay.paid_on DESC, pay.id DESC")
+        .all(pid),
+      ctx.db.prepare("SELECT * FROM appointments WHERE patient_id = ? ORDER BY date DESC, time DESC").all(pid),
+      ctx.db
+        .prepare(
+          `SELECT COALESCE(SUM(total),0) billed, COALESCE(SUM(paid),0) paid,
+                  COALESCE(SUM(CASE WHEN status IN ('unpaid','partial') THEN total - paid ELSE 0 END), 0) outstanding
+           FROM invoices WHERE patient_id = ? AND status != 'void'`,
+        )
+        .get(pid) as Promise<{ billed: number; paid: number; outstanding: number }>,
+    ]);
     if (!p) throw new HttpError(404, "Patient not found");
-    const invoices = (await ctx.db.prepare("SELECT id, invoice_no, invoice_date, total, paid, status FROM invoices WHERE patient_id = ? ORDER BY invoice_date DESC, id DESC").all(p.id));
-    const payments = (await ctx.db
-      .prepare("SELECT pay.id, pay.receipt_no, pay.amount, pay.method, pay.paid_on, i.invoice_no FROM payments pay JOIN invoices i ON i.id = pay.invoice_id WHERE i.patient_id = ? ORDER BY pay.paid_on DESC, pay.id DESC")
-      .all(p.id));
-    const appointments = (await ctx.db.prepare("SELECT * FROM appointments WHERE patient_id = ? ORDER BY date DESC, time DESC").all(p.id));
-    const totals = (await ctx.db
-      .prepare(
-        `SELECT COALESCE(SUM(total),0) billed, COALESCE(SUM(paid),0) paid,
-                COALESCE(SUM(CASE WHEN status IN ('unpaid','partial') THEN total - paid ELSE 0 END), 0) outstanding
-         FROM invoices WHERE patient_id = ? AND status != 'void'`,
-      )
-      .get(p.id)) as { billed: number; paid: number; outstanding: number };
     res.json({
       patient: patientRow(p),
       invoices,
@@ -315,44 +322,50 @@ export function coreRoutes(ctx: Ctx) {
       params.to = to;
     }
     const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
-    const items = ((await ctx.db
-      .prepare(
-        `SELECT i.id, i.invoice_no, i.invoice_date, i.total, i.paid,
-                CASE WHEN i.status = 'void' THEN 0 ELSE GREATEST(0, i.total - i.paid) END AS balance,
-                i.status, p.name AS patient_name, p.patient_code, p.id AS patient_id
-         FROM invoices i JOIN patients p ON p.id = i.patient_id ${where} ORDER BY i.invoice_date DESC, i.id DESC LIMIT @limit OFFSET @offset`,
-      )
-      .all(params)) as Record<string, unknown>[]).map((r) => ({
+    const { limit: _l, offset: _o, ...countParams } = params;
+    void _l;
+    void _o;
+    const [rawItems, summary] = await Promise.all([
+      ctx.db
+        .prepare(
+          `SELECT i.id, i.invoice_no, i.invoice_date, i.total, i.paid,
+                  CASE WHEN i.status = 'void' THEN 0 ELSE GREATEST(0, i.total - i.paid) END AS balance,
+                  i.status, p.name AS patient_name, p.patient_code, p.id AS patient_id
+           FROM invoices i JOIN patients p ON p.id = i.patient_id ${where} ORDER BY i.invoice_date DESC, i.id DESC LIMIT @limit OFFSET @offset`,
+        )
+        .all(params) as Promise<Record<string, unknown>[]>,
+      ctx.db
+        .prepare(
+          `SELECT COUNT(*) c, COALESCE(SUM(CASE WHEN i.status IN ('unpaid','partial') THEN i.total - i.paid ELSE 0 END), 0) outstanding_total
+           FROM invoices i JOIN patients p ON p.id = i.patient_id ${where}`,
+        )
+        .get(countParams) as Promise<{ c: number; outstanding_total: number }>,
+    ]);
+    const items = rawItems.map((r) => ({
       ...r,
       total: Number(r.total ?? 0),
       paid: Number(r.paid ?? 0),
       balance: Number(r.balance ?? 0),
     }));
-    const { limit: _l, offset: _o, ...countParams } = params;
-    void _l;
-    void _o;
-    const summary = (await ctx.db
-      .prepare(
-        `SELECT COUNT(*) c, COALESCE(SUM(CASE WHEN i.status IN ('unpaid','partial') THEN i.total - i.paid ELSE 0 END), 0) outstanding_total
-         FROM invoices i JOIN patients p ON p.id = i.patient_id ${where}`,
-      )
-      .get(countParams)) as { c: number; outstanding_total: number };
     res.json({ total: Number(summary.c ?? 0), outstandingTotal: Number(summary.outstanding_total ?? 0), items });
   });
 
   r.get("/invoices/:id", requirePerm("invoices.read"), async (req, res) => {
-    const inv = (await ctx.db
-      .prepare(
-        `SELECT i.*, p.name AS patient_name, p.patient_code, p.phone AS patient_phone, p.address AS patient_address, p.email AS patient_email,
-                u.display_name AS created_by_name
-         FROM invoices i JOIN patients p ON p.id = i.patient_id LEFT JOIN users u ON u.id = i.created_by WHERE i.id = ?`,
-      )
-      .get(id(req)));
+    const invId = id(req);
+    const [inv, items, payments] = await Promise.all([
+      ctx.db
+        .prepare(
+          `SELECT i.*, p.name AS patient_name, p.patient_code, p.phone AS patient_phone, p.address AS patient_address, p.email AS patient_email,
+                  u.display_name AS created_by_name
+           FROM invoices i JOIN patients p ON p.id = i.patient_id LEFT JOIN users u ON u.id = i.created_by WHERE i.id = ?`,
+        )
+        .get(invId),
+      ctx.db.prepare("SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY position").all(invId),
+      ctx.db
+        .prepare("SELECT pay.*, u.display_name AS received_by_name FROM payments pay LEFT JOIN users u ON u.id = pay.received_by WHERE invoice_id = ? ORDER BY paid_on, pay.id")
+        .all(invId),
+    ]);
     if (!inv) throw new HttpError(404, "Invoice not found");
-    const items = (await ctx.db.prepare("SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY position").all(id(req)));
-    const payments = (await ctx.db
-      .prepare("SELECT pay.*, u.display_name AS received_by_name FROM payments pay LEFT JOIN users u ON u.id = pay.received_by WHERE invoice_id = ? ORDER BY paid_on, pay.id")
-      .all(id(req)));
     res.json({ invoice: inv, items, payments });
   });
 
@@ -486,39 +499,61 @@ export function coreRoutes(ctx: Ctx) {
   });
 
   r.get("/appointments", requirePerm("appointments.read"), async (req, res) => {
+    await maybeSyncInquiriesThrottled(ctx, 20_000);
     const from = String(req.query.from ?? today());
     const to = String(req.query.to ?? "9999-12-31");
     const status = String(req.query.status ?? "");
-    const rows = (await ctx.db
+    const rows = await ctx.db
       .prepare(
         `SELECT a.*, p.name AS patient_name, p.patient_code, p.phone AS patient_phone FROM appointments a JOIN patients p ON p.id = a.patient_id
          WHERE a.date BETWEEN ? AND ? ${status ? "AND a.status = ?" : ""} ORDER BY a.date, a.time LIMIT 500`,
       )
-      .all(...(status ? [from, to, status] : [from, to])));
+      .all(...(status ? [from, to, status] : [from, to]));
     res.json(rows);
   });
 
   r.post("/appointments", requirePerm("appointments.write"), async (req, res) => {
     const d = apptSchema.parse(req.body);
-    const clash = (await ctx.db
+    const clash = await ctx.db
       .prepare("SELECT 1 FROM appointments WHERE date = ? AND time = ? AND status IN ('requested','confirmed') AND COALESCE(physiotherapist,'') = COALESCE(?, '')")
-      .get(d.date, d.time, d.physiotherapist));
+      .get(d.date, d.time, d.physiotherapist);
     if (clash && !req.query.force) throw new HttpError(409, "Another appointment is already booked at this time for the same physiotherapist");
-    const info = (await ctx.db
+    const info = await ctx.db
       .prepare("INSERT INTO appointments (patient_id, visit_type, date, time, physiotherapist, status, notes) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(d.patientId, d.visitType, d.date, d.time, d.physiotherapist, d.status, d.notes));
-    (await audit(ctx.db, req.user!, "appointment.create", "appointment", Number(info.lastInsertRowid)));
+      .run(d.patientId, d.visitType, d.date, d.time, d.physiotherapist, d.status, d.notes);
+    await audit(ctx.db, req.user!, "appointment.create", "appointment", Number(info.lastInsertRowid));
     res.status(201).json({ id: Number(info.lastInsertRowid) });
   });
 
   r.put("/appointments/:id", requirePerm("appointments.write"), async (req, res) => {
     const d = apptSchema.parse(req.body);
     const aid = id(req);
-    const info = (await ctx.db
+    const existing = (await ctx.db
+      .prepare("SELECT status, website_reference FROM appointments WHERE id = ?")
+      .get(aid)) as { status: string; website_reference: string | null } | undefined;
+    if (!existing) throw new HttpError(404, "Appointment not found");
+
+    await ctx.db
       .prepare("UPDATE appointments SET patient_id=?, visit_type=?, date=?, time=?, physiotherapist=?, status=?, notes=?, updated_at=? WHERE id=?")
-      .run(d.patientId, d.visitType, d.date, d.time, d.physiotherapist, d.status, d.notes, nowIso(), aid));
-    if (!info.changes) throw new HttpError(404, "Appointment not found");
-    (await audit(ctx.db, req.user!, "appointment.update", "appointment", aid, { status: d.status }));
+      .run(d.patientId, d.visitType, d.date, d.time, d.physiotherapist, d.status, d.notes, nowIso(), aid);
+    await audit(ctx.db, req.user!, "appointment.update", "appointment", aid, { status: d.status });
+
+    if (existing.website_reference && d.status !== existing.status) {
+      const decisionMap: Record<string, "confirm" | "complete" | "cancel"> = {
+        confirmed: "confirm",
+        completed: "complete",
+        cancelled: "cancel",
+      };
+      const decision = decisionMap[d.status];
+      if (decision) {
+        await decideWebsiteInquiry(ctx, req.user!, {
+          reference: existing.website_reference,
+          decision,
+          date: d.date,
+          time: d.time,
+        }).catch(() => null);
+      }
+    }
     res.json({ ok: true });
   });
 

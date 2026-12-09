@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Permission, SessionUser } from "../shared/types";
 import { can } from "../shared/types";
-import { get, onUnauthorised, post } from "./api";
+import { clearApiCache, get, onUnauthorised, post } from "./api";
 
 type AuthState = {
   user: SessionUser | null;
@@ -57,6 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const logout = async () => {
+    clearApiCache();
     await post("/auth/logout").catch(() => {});
     setUser(null);
   };

@@ -16,5 +16,5 @@ export async function GET(req: Request) {
     path: "/api/admin/gmail/callback",
     maxAge: 600,
   });
-  return NextResponse.redirect(gmailAuthUrl(state));
+  return NextResponse.redirect(gmailAuthUrl(state, new URL(req.url).origin));
 }

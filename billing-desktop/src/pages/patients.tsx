@@ -109,7 +109,12 @@ export function PatientsPage() {
   const [debounced, setDebounced] = useState(() => params.get("q") ?? "");
   const [page, setPage] = useState(0);
   useEffect(() => {
-    const t = setTimeout(() => (setDebounced(q), setPage(0)), 200);
+    if (!q) {
+      setDebounced("");
+      setPage(0);
+      return;
+    }
+    const t = setTimeout(() => (setDebounced(q), setPage(0)), 150);
     return () => clearTimeout(t);
   }, [q]);
   const { data, loading } = useLoad(() => get<{ total: number; items: Patient[] }>(`/patients?q=${encodeURIComponent(debounced)}&limit=50&offset=${page * 50}`), [debounced, page]);

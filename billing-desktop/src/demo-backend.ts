@@ -120,6 +120,7 @@ type DemoAppointment = {
   physiotherapist: string | null;
   status: AppointmentStatus;
   notes: string | null;
+  website_reference?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -206,6 +207,7 @@ type DemoState = {
   docSignatures: DocumentSignatureRecord[];
   detailedBills: DemoDetailedBillRow[];
   detailedBillSessions: DemoDetailedSessionRow[];
+  inquiries?: AppointmentInquiry[];
   audit: DemoAudit[];
   backups: DemoBackupFile[];
 };
@@ -790,6 +792,55 @@ function mapPatient(p: DemoPatient) {
   };
 }
 
+function ensureDemoInquiries(st: DemoState): AppointmentInquiry[] {
+  if (!Array.isArray(st.inquiries) || st.inquiries.length === 0) {
+    const now = new Date().toISOString();
+    st.inquiries = [
+      {
+        id: 1,
+        remoteId: 101,
+        reference: "NPC-DEMO-101",
+        visitType: "home",
+        websiteStatus: "pending_approval",
+        patientName: "Nandini Murthy",
+        mobile: "9845900123",
+        email: "nandini.murthy@example.com",
+        address: "12th Main, Puttenahalli",
+        locality: "J. P. Nagar 7th Phase",
+        pinCode: "560078",
+        preferredDate: shiftDays(todayIST(), 1),
+        preferredTime: "10:30 AM – 11:30 AM",
+        reason: "Home Visit Physiotherapy — Post-knee surgery mobility support (fictional demo inquiry)",
+        notes: "Elevator available; fictional sample submission.",
+        consentAt: now,
+        submittedAt: now,
+        syncedAt: now,
+      },
+      {
+        id: 2,
+        remoteId: 102,
+        reference: "NPC-DEMO-102",
+        visitType: "clinic",
+        websiteStatus: "pending_approval",
+        patientName: "Vikram Hegde",
+        mobile: "9900811223",
+        email: "vikram.hegde@example.com",
+        address: null,
+        locality: "Arekere",
+        pinCode: "560076",
+        preferredDate: shiftDays(todayIST(), 1),
+        preferredTime: "05:30 PM – 06:30 PM",
+        reason: "Shoulder Pain Rehabilitation — Overhead reaching stiffness (fictional demo inquiry)",
+        notes: null,
+        consentAt: now,
+        submittedAt: now,
+        syncedAt: now,
+      },
+    ];
+  }
+  return st.inquiries;
+}
+
 export async function demoApi<T = unknown>(method: string, rawUrl: string, body?: unknown): Promise<T> {
   const st = loadState();
   const [path, qs = ""] = rawUrl.split("?");
@@ -849,7 +900,17 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
       .slice(0, 8)
       .map((a) => {
         const p = st.patients.find((x) => x.id === a.patient_id)!;
-        return { id: a.id, date: a.date, time: a.time, visit_type: a.visit_type, status: a.status, physiotherapist: a.physiotherapist, patient_name: p.name, patient_id: p.id };
+        return {
+          id: a.id,
+          date: a.date,
+          time: a.time,
+          visit_type: a.visit_type,
+          status: a.status,
+          physiotherapist: a.physiotherapist,
+          website_reference: a.website_reference ?? null,
+          patient_name: p.name,
+          patient_id: p.id,
+        };
       });
 
     const recentInvoices = [...st.invoices]
@@ -866,11 +927,18 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
       }));
 
     const todayAppts = st.appointments.filter((a) => a.date === t && ["requested", "confirmed", "completed"].includes(a.status));
+    const demoInqs = ensureDemoInquiries(st);
+    const pendingWeb = demoInqs.filter((it) => {
+      const ws = it.websiteStatus ?? "pending_approval";
+      return ws === "pending_approval" || ws === "requested" || ws === "reschedule_proposed" || ws === "rescheduled";
+    });
     const base = {
       totalPatients: st.patients.filter((p) => !p.anonymised_at).length,
       todayAppointments: todayAppts.length,
       upcomingAppointments,
       recentInvoices,
+      pendingWebsiteInquiries: pendingWeb.slice(0, 5),
+      pendingWebsiteCount: pendingWeb.length,
     };
     if (!financial) return { financial: false, ...base } as T;
 
@@ -1622,50 +1690,18 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
 
   if (m === "GET" && path === "/inquiries") {
     assertPerm(st, "inquiries.read");
-    const sampleInquiries: AppointmentInquiry[] = [
-      {
-        id: 1,
-        remoteId: 101,
-        reference: "NPC-DEMO-101",
-        visitType: "home",
-        patientName: "Nandini Murthy",
-        mobile: "9845900123",
-        email: "nandini.murthy@example.com",
-        address: "12th Main, Puttenahalli",
-        locality: "J. P. Nagar 7th Phase",
-        pinCode: "560078",
-        preferredDate: shiftDays(todayIST(), 1),
-        preferredTime: "10:30 AM – 11:30 AM",
-        reason: "Home Visit Physiotherapy — Post-knee surgery mobility support (fictional demo inquiry)",
-        notes: "Elevator available; fictional sample submission.",
-        consentAt: new Date().toISOString(),
-        submittedAt: new Date().toISOString(),
-        syncedAt: new Date().toISOString(),
-      },
-      {
-        id: 2,
-        remoteId: 102,
-        reference: "NPC-DEMO-102",
-        visitType: "clinic",
-        patientName: "Vikram Hegde",
-        mobile: "9900811223",
-        email: "vikram.hegde@example.com",
-        address: null,
-        locality: "Arekere",
-        pinCode: "560076",
-        preferredDate: shiftDays(todayIST(), 1),
-        preferredTime: "05:30 PM – 06:30 PM",
-        reason: "Shoulder Pain Rehabilitation — Overhead reaching stiffness (fictional demo inquiry)",
-        notes: null,
-        consentAt: new Date().toISOString(),
-        submittedAt: new Date().toISOString(),
-        syncedAt: new Date().toISOString(),
-      },
-    ];
+    const sampleInquiries = ensureDemoInquiries(st);
     const qFilter = (query.get("q") ?? "").trim().toLowerCase();
     const vtFilter = query.get("visitType") ?? "";
+    const statusFilter = (query.get("status") ?? "").trim();
     const filtered = sampleInquiries.filter((it) => {
       if (vtFilter && it.visitType !== vtFilter) return false;
+      const ws = it.websiteStatus ?? "pending_approval";
+      if (statusFilter === "pending") {
+        if (!["pending_approval", "requested", "reschedule_proposed", "rescheduled"].includes(ws)) return false;
+      } else if (statusFilter && ws !== statusFilter) {
+        return false;
+      }
       if (!qFilter) return true;
       return (
         it.patientName.toLowerCase().includes(qFilter) ||
@@ -1680,7 +1716,7 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
       total: filtered.length,
       sync: {
         configured: true,
-        websiteUrl: "https://namma-physio-centre-psi.vercel.app",
+        websiteUrl: "https://nammaphysiocentre.in",
         state: "idle",
         lastSyncAt: new Date().toISOString(),
         lastAttemptAt: new Date().toISOString(),
@@ -1689,16 +1725,95 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
       },
     } as T;
   }
+  const decideMatch = path.match(/^\/inquiries\/([^/]+)\/decide$/);
+  if (m === "POST" && decideMatch) {
+    const u = assertPerm(st, "appointments.write");
+    const ref = decodeURIComponent(decideMatch[1]);
+    const list = ensureDemoInquiries(st);
+    const inq = list.find((x) => x.reference === ref);
+    if (!inq) throw new DemoApiError(404, "Appointment inquiry not found");
+    const decision = String(b.decision ?? "confirm");
+    const now = new Date().toISOString();
+    if (decision === "confirm") {
+      const confDate = typeof b.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : inq.preferredDate;
+      const confTime = typeof b.time === "string" && /^\d{2}:\d{2}$/.test(b.time) ? b.time : "10:30";
+      inq.websiteStatus = "confirmed";
+      inq.confirmedDate = confDate;
+      inq.confirmedTime = confTime;
+      inq.clinicMessage = b.message ? String(b.message) : null;
+      inq.syncedAt = now;
+
+      const digits = inq.mobile.replace(/\D/g, "").slice(-10);
+      let pat = st.patients.find((p) => !p.anonymised_at && (p.phone ?? "").replace(/\D/g, "").slice(-10) === digits);
+      if (!pat) {
+        st.counters["seq:patient"] = (st.counters["seq:patient"] ?? 10) + 1;
+        const code = `NPC-P-${String(st.counters["seq:patient"]).padStart(5, "0")}`;
+        const pid = st.patients.reduce((mx, x) => Math.max(mx, x.id), 0) + 1;
+        pat = {
+          id: pid,
+          patient_code: code,
+          name: inq.patientName,
+          phone: `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`,
+          email: inq.email,
+          gender: null,
+          date_of_birth: null,
+          address: [inq.address, inq.locality, inq.pinCode ? `PIN ${inq.pinCode}` : null].filter(Boolean).join(", ") || null,
+          emergency_contact: null,
+          admin_notes: `Confirmed website appointment ${inq.reference}`,
+          consent_recorded_at: inq.consentAt || now,
+          anonymised_at: null,
+          created_at: now,
+          updated_at: now,
+        };
+        st.patients.push(pat);
+      }
+      let appt = st.appointments.find((a) => a.website_reference === inq.reference);
+      const noteText = [`Website ${inq.reference}`, inq.reason].filter(Boolean).join(" · ");
+      if (appt) {
+        Object.assign(appt, { date: confDate, time: confTime, status: "confirmed" as AppointmentStatus, notes: noteText, updated_at: now });
+      } else {
+        const aid = st.appointments.reduce((mx, a) => Math.max(mx, a.id), 0) + 1;
+        appt = {
+          id: aid,
+          patient_id: pat.id,
+          visit_type: inq.visitType,
+          date: confDate,
+          time: confTime,
+          physiotherapist: st.settings.physiotherapists[0] ?? "Dr. Sunil Kumar",
+          status: "confirmed",
+          notes: noteText,
+          website_reference: inq.reference,
+          created_at: now,
+          updated_at: now,
+        };
+        st.appointments.push(appt);
+      }
+      inq.linkedPatientId = pat.id;
+      inq.linkedAppointmentId = appt.id;
+    } else if (decision === "decline" || decision === "cancel") {
+      inq.websiteStatus = decision === "cancel" ? "cancelled" : "declined";
+      inq.clinicMessage = b.message ? String(b.message) : null;
+      const appt = st.appointments.find((a) => a.website_reference === inq.reference);
+      if (appt) appt.status = "cancelled";
+    } else if (decision === "complete") {
+      inq.websiteStatus = "completed";
+      const appt = st.appointments.find((a) => a.website_reference === inq.reference);
+      if (appt) appt.status = "completed";
+    }
+    logAudit(st, u, `inquiries.${decision}`, "appointment_inquiry", inq.reference);
+    saveState(st);
+    return { ok: true, emailSent: Boolean(inq.email), emailNote: null, inquiry: inq } as T;
+  }
   if (m === "GET" && path === "/inquiries/status") {
     assertPerm(st, "inquiries.read");
     return {
       configured: true,
-      websiteUrl: "https://namma-physio-centre-psi.vercel.app",
+      websiteUrl: "https://nammaphysiocentre.in",
       state: "idle",
       lastSyncAt: new Date().toISOString(),
       lastAttemptAt: new Date().toISOString(),
       lastError: null,
-      totalInquiries: 2,
+      totalInquiries: ensureDemoInquiries(st).length,
     } as T;
   }
   if (m === "POST" && (path === "/inquiries/sync" || path === "/inquiries/connect")) {
@@ -1707,12 +1822,12 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
       added: 0,
       status: {
         configured: true,
-        websiteUrl: "https://namma-physio-centre-psi.vercel.app",
+        websiteUrl: "https://nammaphysiocentre.in",
         state: "idle",
         lastSyncAt: new Date().toISOString(),
         lastAttemptAt: new Date().toISOString(),
         lastError: null,
-        totalInquiries: 0,
+        totalInquiries: ensureDemoInquiries(st).length,
       },
     } as T;
   }
@@ -1721,7 +1836,7 @@ export async function demoApi<T = unknown>(method: string, rawUrl: string, body?
     return {
       status: {
         configured: false,
-        websiteUrl: "https://namma-physio-centre-psi.vercel.app",
+        websiteUrl: "https://nammaphysiocentre.in",
         state: "unconfigured",
         lastSyncAt: null,
         lastAttemptAt: null,

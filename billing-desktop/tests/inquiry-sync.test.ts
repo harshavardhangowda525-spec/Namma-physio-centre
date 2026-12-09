@@ -6,12 +6,14 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startServer } from "../server/app";
+import { validateWebsiteUrl } from "../server/inquiry-sync";
 import { getKV } from "../server/settings";
 
 type MockInquiry = {
   id: number;
   reference: string;
   visit_type: "clinic" | "home";
+  status?: "pending_approval" | "confirmed" | "declined" | "cancelled" | "completed";
   patient_name: string;
   mobile: string;
   email: string | null;
@@ -20,10 +22,14 @@ type MockInquiry = {
   pin_code: string | null;
   preferred_date: string;
   preferred_time: string;
+  confirmed_date?: string | null;
+  confirmed_time?: string | null;
+  clinic_message?: string | null;
   reason: string | null;
   notes: string | null;
   consent_at: string;
   created_at: string;
+  updated_at?: string;
 };
 
 describe("website appointment inquiry synchronization", () => {
@@ -122,6 +128,51 @@ describe("website appointment inquiry synchronization", () => {
             serverTime: new Date().toISOString(),
           }),
         );
+        return;
+      }
+
+      if (req.method === "POST" && url.pathname === "/api/inquiries/decide") {
+        const auth = req.headers.authorization ?? "";
+        const m = /^Bearer\s+(\S+)$/i.exec(auth);
+        if (!m || !tokenHashes.has(sha256(m[1]))) {
+          res.writeHead(401, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "Unauthorized sync token" }));
+          return;
+        }
+        let raw = "";
+        req.on("data", (c) => (raw += c));
+        req.on("end", () => {
+          const parsed = JSON.parse(raw || "{}");
+          const target = remoteInquiries.find((x) => x.reference === parsed.reference);
+          if (!target) {
+            res.writeHead(404, { "content-type": "application/json" });
+            res.end(JSON.stringify({ error: "Appointment request not found" }));
+            return;
+          }
+          if (parsed.decision === "confirm") {
+            target.status = "confirmed";
+            target.confirmed_date = parsed.date ?? target.preferred_date;
+            target.confirmed_time = parsed.time ?? "10:30";
+            target.clinic_message = parsed.message ?? null;
+          } else if (parsed.decision === "decline") {
+            target.status = "declined";
+            target.clinic_message = parsed.message ?? null;
+          } else if (parsed.decision === "cancel") {
+            target.status = "cancelled";
+          } else if (parsed.decision === "complete") {
+            target.status = "completed";
+          }
+          target.updated_at = new Date().toISOString();
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              ok: true,
+              emailSent: Boolean(target.email),
+              emailNote: target.email ? null : "Patient did not provide an email address.",
+              inquiry: target,
+            }),
+          );
+        });
         return;
       }
 
@@ -317,5 +368,54 @@ describe("website appointment inquiry synchronization", () => {
     expect(resync.status).toBe(200);
     expect(resync.body.added).toBe(0);
     expect(resync.body.status.totalInquiries).toBe(3);
+  });
+
+  it("normalizes live domain variants, approves website bookings into Appointments, and triggers confirmation email", async () => {
+    expect(validateWebsiteUrl("nammaphysiocentre.in")).toBe("https://nammaphysiocentre.in");
+    expect(validateWebsiteUrl("https://www.nammaphysiocentre.in/")).toBe("https://nammaphysiocentre.in");
+    expect(validateWebsiteUrl("https://namma-physio-centre-psi.vercel.app")).toBe("https://nammaphysiocentre.in");
+
+    // Unapproved inquiries do NOT auto-create patients or scheduled appointments
+    const beforePatients = await admin("GET", "/patients");
+    expect(beforePatients.body.total).toBe(0);
+
+    const beforeDash = await admin("GET", "/dashboard");
+    expect(beforeDash.body.pendingWebsiteCount).toBe(3);
+
+    // Doctor approves Ananya Sharma's website booking (NPC-261125-T001)
+    const approved = await admin("POST", "/inquiries/NPC-261125-T001/decide", {
+      decision: "confirm",
+      date: "2026-11-28",
+      time: "10:30",
+      message: "Please bring prior shoulder X-ray if available.",
+    });
+    expect(approved.status).toBe(200);
+    expect(approved.body.ok).toBe(true);
+    expect(approved.body.emailSent).toBe(true);
+    expect(approved.body.inquiry).toMatchObject({
+      reference: "NPC-261125-T001",
+      websiteStatus: "confirmed",
+      confirmedDate: "2026-11-28",
+      confirmedTime: "10:30",
+    });
+    expect(approved.body.inquiry.linkedPatientId).toBeGreaterThan(0);
+    expect(approved.body.inquiry.linkedAppointmentId).toBeGreaterThan(0);
+
+    // Mirrored onto the clinic's Appointments calendar automatically
+    const appts = await admin("GET", "/appointments?from=2026-11-25&to=2026-12-05");
+    expect(appts.status).toBe(200);
+    expect(appts.body).toHaveLength(1);
+    expect(appts.body[0]).toMatchObject({
+      patient_name: "Ananya Sharma",
+      visit_type: "clinic",
+      date: "2026-11-28",
+      time: "10:30",
+      status: "confirmed",
+      website_reference: "NPC-261125-T001",
+    });
+
+    // Pending website count on Dashboard decremented from 3 to 2
+    const afterDash = await admin("GET", "/dashboard");
+    expect(afterDash.body.pendingWebsiteCount).toBe(2);
   });
 });
