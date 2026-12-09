@@ -129,6 +129,7 @@ export function AppointmentInquiriesPage() {
   }
 
   const knownTotal = useRef<number | null>(null);
+  const configuredRef = useRef(false);
 
   const loadList = useCallback(
     async (silent = false, suppressNewToast = false) => {
@@ -140,6 +141,7 @@ export function AppointmentInquiriesPage() {
         params.set("limit", "200");
         const res = await get<InquiriesResponse>(`/inquiries?${params.toString()}`);
         setData(res);
+        configuredRef.current = res.sync.configured;
         setError(null);
         if (!q.trim() && !visitType) {
           if (silent && !suppressNewToast && knownTotal.current !== null && res.total > knownTotal.current) {
@@ -208,10 +210,15 @@ export function AppointmentInquiriesPage() {
     window.addEventListener("offline", onOffline);
     document.addEventListener("visibilitychange", onFocus);
 
+    // Every 8 s re-read the list; every 4th tick (about 30 s) also pull new
+    // inquiries from the website. The online (Vercel) app has no background
+    // timer, so this keeps an open Inquiries page live on phones too.
+    let tick = 0;
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void loadList(true);
-      }
+      if (document.visibilityState !== "visible") return;
+      tick += 1;
+      if (tick % 4 === 0 && configuredRef.current) void runSync(false);
+      else void loadList(true);
     }, 8_000);
 
     return () => {
@@ -589,7 +596,7 @@ function ConnectWebsiteForm({ current, onDone }: { current: InquirySyncStatus; o
   return (
     <form onSubmit={submit} className="space-y-4 text-sm">
       <p className="rounded-xl bg-teal-50/80 p-3 text-xs text-teal-900">
-        Connects this local billing computer to your clinic website over HTTPS. Sync credentials are encrypted at rest on this PC, and inquiries submitted while this PC is offline are fetched automatically when internet reconnects.
+        Paste your clinic website link and the website admin password, then tap Connect. New booking requests from the website then appear here automatically. The password is used once and never stored; the connection key is kept encrypted.
       </p>
 
       <Field label="Clinic website URL" hint="Must use HTTPS (for example, https://namma-physio-centre-psi.vercel.app)">

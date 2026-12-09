@@ -62,7 +62,13 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest changes (Dec 8): clinic signature + stamp loaded into the live app
+## Latest changes (Dec 9): website → billing inquiries ("Connect website")
+- Already built: Billing → **Inquiries** → **Connect website** asks for the website link + the website **/admin password**. The billing app calls the website's `/api/inquiries/pair`, gets its own sync key (password not stored), then pulls requests from `/api/inquiries/sync`.
+- Fixed: on the online (Vercel) app there is no background timer, so an open Inquiries page only re-read local data. It now also pulls from the website about every 30 s (plus on open, on focus, on reconnect, "Sync now", and the daily cron).
+- Connect box text no longer talks about "this PC".
+- Live status (Dec 9): NOT connected yet (no `inquiry_sync_token`, 0 inquiries). The client must do the one-time Connect. Pairing needs `ADMIN_PASSWORD_HASH` + `ADMIN_SESSION_SECRET` (32+ chars) set on the website host (Vercel and/or Hostinger).
+
+## Changes (Dec 8): clinic signature + stamp loaded into the live app
 - The doctor's signature (from the photo the owner supplied, cleaned, upright) and the clinic stamp are now stored in the live billing database (Neon `namma-physio-billing`, db `billing`):
   - `saved_signatures` row id 1 for user 1 (`Dr. Sunil Kumar PT`).
   - `settings.app_settings` = `{"clinic":{"stampDataUrl":...}}` (other settings fall back to defaults).
