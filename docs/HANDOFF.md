@@ -59,12 +59,16 @@ to main (and keep feat/client-enhancements-v2 in sync).
     - Persistent multi-date tap calendar, one-click completed-session import (strictly `completed` sessions for that patient), quick inline new patient modal, auto-saved drafts, superseding revision (`-R2`) workflow, and zero duplicate accounting entries in `invoices`.
   - **Demo Sandbox (`src/demo-backend.ts`)**: updated with seeded Detailed Bill, signature endpoints, RBAC, and revision workflow (`npm run build:demo`).
 
-## Latest fix (Dec 9): wrong password in "Connect website" no longer logs you out
+## Latest changes (Dec 19): website installable (PWA) + stamp below signature
+- **Website PWA:** `website/src/app/manifest.ts` (standalone, theme navy, shortcuts Book/Services/Contact), icons in `website/public/icons/` (from the approved Caring Circle logo; maskable has a safe zone), `website/public/sw.js` (network-first pages with offline fallback, cache-first hashed assets; never caches `/api`, `/admin`, `/appointments`), `sw.js` served `no-cache` via `next.config.ts`. `src/components/install-app.tsx` shows an "Add Namma Physio to your home screen" card after 12 s on phones (Android: one-tap install; iPhone Safari: Share → Add to Home Screen steps), bottom-left clear of the WhatsApp/Call buttons, hidden on /admin and /appointments, "Not now" hides it for 14 days. Tested in Pixel 7 + iPhone 13 emulation.
+- **Billing: clinic stamp now sits below the signature** (client request) in detailed-bill, invoice and receipt PDFs and in on-screen print views (`RenderedSignatureBlock`). Letterhead layout tightened so 15 dates + signature + stamp still fit one pad sheet; plain paper also fits 15 on one page. Page numbers moved bottom-left. 71/71 tests.
+
+## Fix (Dec 9): wrong password in "Connect website" no longer logs you out
 - Bug: if the website rejected the admin password / sync token, billing answered HTTP 401, and the app treats any 401 as "session expired" → user was thrown to the sign-in page.
 - Fix: `server/inquiry-sync.ts` now returns 400 with a clear message ("Wrong website admin password…"); test updated.
 - Reminder: the Connect box needs the website **/admin password**, NOT the `ADMIN_PASSWORD_HASH` string (that only goes into Hostinger/Vercel settings). /admin password was reset on Dec 9; the Hostinger `ADMIN_PASSWORD_HASH` must be updated by the owner for the new password to work on www.nammaphysiocentre.in.
 
-## Latest changes (Dec 9): Live apex domain `nammaphysiocentre.in`, bidirectional website ↔ billing appointment connection & confirmation emails, and billing speed overhaul
+## Changes (Dec 9): Live apex domain `nammaphysiocentre.in`, bidirectional website ↔ billing appointment connection & confirmation emails, and billing speed overhaul
 - **Live Apex Domain `https://nammaphysiocentre.in` (`website/src/content/clinic.ts`, `website/.env.example`, `billing-desktop/server/inquiry-sync.ts`):**
   - Verified live HTTP routing on Hostinger CDN: `https://nammaphysiocentre.in` returns `200 OK`, whereas `https://www.nammaphysiocentre.in` returns `307 Temporary Redirect` (`Location: /`), which strips `/api/...` paths! Canonicalized production origin to **`https://nammaphysiocentre.in`** (`canonicalSiteUrl()` and `validateWebsiteUrl()` automatically normalize `www.nammaphysiocentre.in` and legacy `namma-physio-centre-psi.vercel.app` to `https://nammaphysiocentre.in`).
   - Updated all Gmail, Calendar, and Google Business Profile OAuth callback URLs and email action links to use `canonicalSiteUrl(...)`.

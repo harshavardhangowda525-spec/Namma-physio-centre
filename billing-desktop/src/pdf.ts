@@ -57,14 +57,14 @@ function tryAddPngOrJpeg(doc: jsPDF, dataUrl: string | null | undefined, x: numb
 }
 
 /** Draws an image inside a box without stretching it (keeps its shape), aligned left/centre and to the bottom. */
-function addImageFit(doc: jsPDF, dataUrl: string | null | undefined, x: number, y: number, maxW: number, maxH: number, align: "left" | "center" = "left") {
+function addImageFit(doc: jsPDF, dataUrl: string | null | undefined, x: number, y: number, maxW: number, maxH: number, align: "left" | "center" = "left", valign: "bottom" | "top" = "bottom") {
   if (!dataUrl || !dataUrl.startsWith("data:image/")) return false;
   try {
     const p = doc.getImageProperties(dataUrl);
     const k = Math.min(maxW / p.width, maxH / p.height);
     const w = p.width * k, h = p.height * k;
     const dx = align === "center" ? x + (maxW - w) / 2 : x;
-    return tryAddPngOrJpeg(doc, dataUrl, dx, y + (maxH - h), w, h);
+    return tryAddPngOrJpeg(doc, dataUrl, dx, valign === "top" ? y : y + (maxH - h), w, h);
   } catch {
     return tryAddPngOrJpeg(doc, dataUrl, x, y, maxW, maxH);
   }
@@ -164,58 +164,69 @@ function drawSignatureAndFooter(
 ) {
   const pageH = doc.internal.pageSize.getHeight();
   const LH = letterheadArea(s, pageH);
+  const withStamp = s.invoice.showStamp;
+  const blockH = withStamp ? 50 : 32; // signature column + stamp underneath it (client request)
   let y: number;
   if (LH.on) {
     // Signature block sits just above the pre-printed footer band
-    y = Math.max(startY + 6, LH.limit - 34);
-    if (y + 32 > LH.limit) {
+    y = Math.max(startY + 6, LH.limit - blockH - 1);
+    if (y + blockH > LH.limit) {
       doc.addPage();
       y = LH.top + 4;
     }
   } else {
-    y = Math.max(startY + 8, pageH - 58);
-    if (y > pageH - 46) {
+    y = Math.max(startY + 8, pageH - 26 - blockH);
+    if (y + blockH > pageH - 22) {
       doc.addPage();
       y = 28;
     }
   }
 
-  if (s.invoice.showStamp) {
-    if (!addImageFit(doc, s.clinic.stampDataUrl, 17, y + 1, 52, 24)) {
-      doc.setDrawColor(...LINE);
-      doc.setLineDashPattern([1.5, 1.5], 0);
-      doc.circle(30, y + 12, 11, "S");
-      doc.setLineDashPattern([], 0);
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(7);
-      doc.setTextColor(...MUTED);
-      doc.text("Clinic Stamp", 30, y + 12.8, { align: "center" });
-    }
-  }
-
+  const cx = 166; // centre of the signature column (right side)
+  let colY = y;
   if (s.invoice.showSignature || signature) {
     if (signature?.imageDataUrl) {
-      addImageFit(doc, signature.imageDataUrl, 140, y + 1, 52, 15, "center");
+      addImageFit(doc, signature.imageDataUrl, cx - 26, y + 1, 52, 15, "center");
     }
     doc.setDrawColor(...NAVY);
     doc.setLineWidth(0.4);
-    doc.line(138, y + 17, 194, y + 17);
+    doc.line(cx - 28, y + 17, cx + 28, y + 17);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.5);
     doc.setTextColor(...NAVY);
-    doc.text(cleanText(signature ? signature.signerName : "Authorised Signatory"), 166, y + 21.2, { align: "center" });
+    doc.text(cleanText(signature ? signature.signerName : "Authorised Signatory"), cx, y + 21.2, { align: "center" });
 
     let subY = y + 25;
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.4);
     doc.setTextColor(...MUTED);
     if (signature?.signerQualification) {
-      doc.text(cleanText(signature.signerQualification), 166, subY, { align: "center" });
+      doc.text(cleanText(signature.signerQualification), cx, subY, { align: "center" });
       subY += 3.6;
     }
-    doc.text(cleanText(s.clinic.name), 166, subY, { align: "center" });
+    if (!LH.on) {
+      doc.text(cleanText(s.clinic.name), cx, subY, { align: "center" });
+      subY += 3.6;
+    }
     if (signature?.signedAt) {
-      doc.text(`Date: ${fmtPdfDate(signature.signedAt.slice(0, 10))}`, 166, subY + 3.6, { align: "center" });
+      doc.text(`Date: ${fmtPdfDate(signature.signedAt.slice(0, 10))}`, cx, subY, { align: "center" });
+      subY += 3.6;
+    }
+    colY = subY - 1.5;
+  }
+
+  // Clinic stamp centred BELOW the signature (client request, Dec 19)
+  if (withStamp) {
+    const sh = 19;
+    if (!addImageFit(doc, s.clinic.stampDataUrl, cx - 26, colY + 1, 52, sh, "center", "top")) {
+      doc.setDrawColor(...LINE);
+      doc.setLineDashPattern([1.5, 1.5], 0);
+      doc.circle(cx, colY + 1 + sh / 2, sh / 2 - 0.5, "S");
+      doc.setLineDashPattern([], 0);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7);
+      doc.setTextColor(...MUTED);
+      doc.text("Clinic Stamp", cx, colY + 1 + sh / 2 + 0.8, { align: "center" });
     }
   }
 
@@ -770,8 +781,8 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
   // more compact so 15 dates + totals + signature fit in the blank area of one sheet.
   const LH = letterheadArea(s, pageH);
   const M = LH.on
-    ? { titleH: 7, infoH: 5.8, spacerH: 4.5, headH: 6.5, rowMin: 6.0, totH: 7, wordsMin: 7.5, font: 10.5, sigH: 30, gap: 5 }
-    : { titleH: 8.5, infoH: 7.4, spacerH: 6.5, headH: 8, rowMin: 7.2, totH: 8, wordsMin: 8.5, font: 11, sigH: 38, gap: 8 };
+    ? { titleH: 6.5, infoH: 5.3, spacerH: 3.5, headH: 6, rowMin: 5.4, totH: 6.2, wordsMin: 6.8, font: 10.5, sigH: 45, gap: 3 }
+    : { titleH: 8, infoH: 6.8, spacerH: 5, headH: 7.5, rowMin: 6.6, totH: 7.5, wordsMin: 8, font: 11, sigH: 56, gap: 5 };
   const textY = (h: number) => h / 2 + 1.5; // baseline that vertically centres ~11pt text in a row of height h
 
   const drawClinicTitle = (): number => {
@@ -968,29 +979,16 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
 
   // Signature & Clinic Stamp Block below totals (client-requested enhancement)
   const sigBlockH = M.sigH;
-  if (y + M.gap + sigBlockH > (LH.on ? LH.limit : pageH - 14)) {
+  if (y + M.gap + sigBlockH > (LH.on ? LH.limit : pageH - 10)) {
     startContinuationPage();
   }
   y += M.gap;
-  const stamp = LH.on ? 21 : 24;
 
-  if (s.invoice.showStamp) {
-    if (!addImageFit(doc, s.clinic.stampDataUrl, leftX + 2, y, stamp * 2.3, stamp)) {
-      doc.setDrawColor(150, 150, 150);
-      doc.setLineDashPattern([1.5, 1.5], 0);
-      doc.circle(leftX + 4 + stamp / 2, y + stamp / 2, stamp / 2 - 0.5, "S");
-      doc.setLineDashPattern([], 0);
-      doc.setFont("times", "normal");
-      doc.setFontSize(8);
-      doc.setTextColor(110, 110, 110);
-      doc.text("Clinic Stamp", leftX + 4 + stamp / 2, y + stamp / 2 + 0.8, { align: "center" });
-    }
-  }
-
+  // Signature column on the right; clinic stamp centred BELOW the signature (client request, Dec 19)
   const sigCenterX = rightX - 30;
-  const sigLineY = LH.on ? 14.5 : 17.5;
+  const sigLineY = LH.on ? 12.5 : 17.5;
   if (b.signature?.imageDataUrl) {
-    addImageFit(doc, b.signature.imageDataUrl, sigCenterX - 26, y, 52, LH.on ? 13.5 : 16, "center");
+    addImageFit(doc, b.signature.imageDataUrl, sigCenterX - 26, y, 52, LH.on ? 11.5 : 16, "center");
   }
   doc.setDrawColor(0, 0, 0);
   doc.setLineWidth(0.35);
@@ -1000,22 +998,41 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
   doc.setFontSize(10.5);
   doc.setTextColor(0, 0, 0);
   const signerLabel = b.signature?.signerName || s.clinic.signerName || "Dr. Sunil Kumar PT";
-  doc.text(cleanText(signerLabel), sigCenterX, y + sigLineY + 4.5, { align: "center" });
+  doc.text(cleanText(signerLabel), sigCenterX, y + sigLineY + 4.3, { align: "center" });
 
-  let metaY = y + sigLineY + 8.5;
+  let metaY = y + sigLineY + 8;
   doc.setFont("times", "normal");
   doc.setFontSize(9.2);
   const qual = b.signature?.signerQualification || s.clinic.signerQualification || "";
   if (qual) {
     doc.text(cleanText(qual), sigCenterX, metaY, { align: "center" });
-    metaY += 4;
+    metaY += 3.8;
   }
-  doc.text(cleanText(s.clinic.name), sigCenterX, metaY, { align: "center" });
-  metaY += 4;
+  if (!LH.on) {
+    // The pad already shows the clinic name; on plain paper keep it under the signature
+    doc.text(cleanText(s.clinic.name), sigCenterX, metaY, { align: "center" });
+    metaY += 3.8;
+  }
   if (b.signature?.signedAt) {
     doc.text(`Signed Date: ${formatRefHeaderDate(b.signature.signedAt.slice(0, 10))}`, sigCenterX, metaY, {
       align: "center",
     });
+    metaY += 3.8;
+  }
+
+  if (s.invoice.showStamp) {
+    const sh = LH.on ? 17 : 20;
+    const sy = metaY - 1.5;
+    if (!addImageFit(doc, s.clinic.stampDataUrl, sigCenterX - 28, sy, 56, sh, "center", "top")) {
+      doc.setDrawColor(150, 150, 150);
+      doc.setLineDashPattern([1.5, 1.5], 0);
+      doc.circle(sigCenterX, sy + sh / 2, sh / 2 - 0.5, "S");
+      doc.setLineDashPattern([], 0);
+      doc.setFont("times", "normal");
+      doc.setFontSize(8);
+      doc.setTextColor(110, 110, 110);
+      doc.text("Clinic Stamp", sigCenterX, sy + sh / 2 + 0.8, { align: "center" });
+    }
   }
 
   if (IS_DEMO) {
@@ -1033,8 +1050,9 @@ export function buildDetailedBillPdfDoc(b: DetailedBillData, s: Settings): jsPDF
       doc.setFontSize(8.5);
       doc.setTextColor(90, 90, 90);
       // On the pad, page numbers go bottom-left just above the pre-printed band (clear of the signature)
+      // Page numbers bottom-left, clear of the signature + stamp column on the right
       if (LH.on) doc.text(`Page ${i} of ${pageCount}`, leftX, LH.limit - 0.5);
-      else doc.text(`Page ${i} of ${pageCount}`, rightX, pageH - 12, { align: "right" });
+      else doc.text(`Page ${i} of ${pageCount}`, leftX, pageH - 8);
     }
     doc.setPage(pageCount);
   }

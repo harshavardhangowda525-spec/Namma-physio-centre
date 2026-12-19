@@ -508,41 +508,43 @@ export function RenderedSignatureBlock({
       })
     : null;
 
-  return (
-    <div className="mt-10 flex items-end justify-between gap-6 pt-4">
-      {showStamp ? (
-        stampDataUrl ? (
-          <img src={stampDataUrl} alt="Clinic stamp" className="max-h-24 max-w-[62mm] object-contain" />
-        ) : (
-          <div className="grid h-22 w-22 place-items-center rounded-full border-2 border-dashed border-line text-center text-[10px] text-muted">
-            Clinic Stamp
-          </div>
-        )
-      ) : (
-        <span />
-      )}
+  const stamp = showStamp ? (
+    stampDataUrl ? (
+      <img src={stampDataUrl} alt="Clinic stamp" className="mx-auto mt-2 max-h-20 max-w-[56mm] object-contain" />
+    ) : (
+      <div className="mx-auto mt-2 grid h-20 w-20 place-items-center rounded-full border-2 border-dashed border-line text-center text-[10px] text-muted">
+        Clinic Stamp
+      </div>
+    )
+  ) : null;
 
-      {(showSignature || signature) && (
-        <div className="w-60 text-center">
-          {signature?.imageDataUrl ? (
-            <img
-              src={signature.imageDataUrl}
-              alt={`Signed by ${signature.signerName}`}
-              className="mx-auto mb-1 h-14 object-contain"
-            />
-          ) : (
-            <div className="h-12" />
-          )}
-          <div className="border-t border-navy-900 pt-1.5 text-xs font-bold text-navy-900">
-            {signature ? signature.signerName : "Authorised Signatory"}
-          </div>
-          {signature?.signerQualification && (
-            <p className="text-[10.5px] font-medium text-ink">{signature.signerQualification}</p>
-          )}
-          <p className="text-[10.5px] text-muted">{clinicName}</p>
-          {signedDate && <p className="text-[10px] text-muted">Signed on: {signedDate}</p>}
-        </div>
-      )}
+  // Signature column on the right, clinic stamp centred BELOW the signature (client request, Dec 19)
+  return (
+    <div className="mt-10 flex justify-end pt-4">
+      <div className="w-60 text-center">
+        {(showSignature || signature) && (
+          <>
+            {signature?.imageDataUrl ? (
+              <img
+                src={signature.imageDataUrl}
+                alt={`Signed by ${signature.signerName}`}
+                className="mx-auto mb-1 h-14 object-contain"
+              />
+            ) : (
+              <div className="h-12" />
+            )}
+            <div className="border-t border-navy-900 pt-1.5 text-xs font-bold text-navy-900">
+              {signature ? signature.signerName : "Authorised Signatory"}
+            </div>
+            {signature?.signerQualification && (
+              <p className="text-[10.5px] font-medium text-ink">{signature.signerQualification}</p>
+            )}
+            <p className="text-[10.5px] text-muted">{clinicName}</p>
+            {signedDate && <p className="text-[10px] text-muted">Signed on: {signedDate}</p>}
+          </>
+        )}
+        {stamp}
+      </div>
     </div>
   );
 }

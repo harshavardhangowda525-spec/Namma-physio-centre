@@ -4,6 +4,7 @@ import "./globals.css";
 import { Navbar } from "@/components/navbar";
 import { Footer } from "@/components/footer";
 import { FloatingContactButtons } from "@/components/floating-contact";
+import { InstallAppPrompt } from "@/components/install-app";
 import { Providers } from "@/components/providers";
 import { clinic, siteUrl } from "@/content/clinic";
 import { clinicJsonLd } from "@/lib/jsonld";
@@ -39,6 +40,9 @@ export const metadata: Metadata = {
   },
   robots: { index: true, follow: true },
   alternates: { canonical: "/" },
+  applicationName: "Namma Physio",
+  appleWebApp: { capable: true, title: "Namma Physio", statusBarStyle: "default" },
+  formatDetection: { telephone: true },
 };
 
 export const viewport: Viewport = {
@@ -57,6 +61,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <main id="main">{children}</main>
           <Footer />
           <FloatingContactButtons />
+          <InstallAppPrompt />
         </Providers>
       </body>
     </html>
